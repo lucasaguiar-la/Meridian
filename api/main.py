@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from api.routers import languages, repositories, reports
+from api.routers import languages, repositories, reports, signals
 from config.logger import setup_logging
 from config.settings import settings
 from db.session import engine
@@ -38,6 +38,7 @@ app.add_middleware(
 app.include_router(languages.router)
 app.include_router(repositories.router)
 app.include_router(reports.router)
+app.include_router(signals.router)
 
 
 @app.get("/health", tags=["system"])

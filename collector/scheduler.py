@@ -6,6 +6,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from collector.market_pipeline import run_full_market_collection
 from collector.pipeline import run_full_collection
 from collector.report_generator import run_monthly_reports, run_weekly_reports
+from collector.signals.pipeline import run_full_signal_collection
 from collector.wait_for_db import wait_for_migrations
 from config.settings import settings
 
@@ -31,6 +32,15 @@ def start():
         trigger=IntervalTrigger(hours=settings.market_collect_interval_hours),
         id="full_market_collection",
         name="Job market collection (Adzuna + RemoteOK)",
+        replace_existing=True,
+        max_instances=1,
+    )
+
+    scheduler.add_job(
+        run_full_signal_collection,
+        trigger=IntervalTrigger(hours=settings.signals_collect_interval_hours),
+        id="full_signal_collection",
+        name="Signals collection (enabled sources)",
         replace_existing=True,
         max_instances=1,
     )
@@ -81,6 +91,12 @@ def start():
         run_full_market_collection()
     except Exception as exc:
         logger.error("Initial market collection failed: %s", exc)
+
+    logger.info("Running initial signals collection on startup...")
+    try:
+        run_full_signal_collection()
+    except Exception as exc:
+        logger.error("Initial signals collection failed: %s", exc)
 
     scheduler.start()
 

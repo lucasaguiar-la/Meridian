@@ -142,6 +142,30 @@ class JobMarketSnapshot(Base):
     )
 
 
+class SignalRecord(Base):
+    """A normalized signal (trend | pain | question) produced by a source adapter."""
+    __tablename__ = "signals"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    signal_type: Mapped[str] = mapped_column(String(16), nullable=False)  # trend | pain | question
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    url: Mapped[str] = mapped_column(String(1024), nullable=False)
+    tags: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    metric: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    metric_label: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    collected_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint("source", "url", name="uq_signal_source_url"),
+        Index("ix_signals_type_published", "signal_type", "published_at"),
+        Index("ix_signals_source", "source"),
+    )
+
+
 class CollectorRun(Base):
     """Tracks each collector execution for observability."""
     __tablename__ = "collector_runs"

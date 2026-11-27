@@ -1,0 +1,80 @@
+"""Common contract for signal sources.
+
+Every source adapter turns whatever its upstream API returns into `Signal`
+objects, so the rest of the system (pipeline, DB, API) never needs to know
+where a signal came from.
+"""
+import logging
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from enum import Enum
+from typing import ClassVar, Sequence
+
+logger = logging.getLogger("meridian.signals")
+
+
+class SourceError(Exception):
+    """A source failed for every topic it was asked about."""
+
+
+class SignalType(str, Enum):
+    TREND = "trend"
+    PAIN = "pain"
+    QUESTION = "question"
+
+
+@dataclass(frozen=True)
+class Signal:
+    source: str
+    type: SignalType
+    title: str
+    url: str
+    tags: tuple[str, ...]
+    metric: int  # raw upstream number (stars, score, upvotes...)
+    published_at: datetime  # timezone-aware, UTC
+    metric_label: str = ""  # unit of `metric`, e.g. "stars", "score", "upvotes"
+
+    def __post_init__(self) -> None:
+        if self.published_at.tzinfo is None:
+            raise ValueError("Signal.published_at must be timezone-aware")
+
+
+def from_timestamp(ts: float) -> datetime:
+    return datetime.fromtimestamp(ts, tz=timezone.utc)
+
+
+def from_iso(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+class SignalSource(ABC):
+    """A source of signals. Subclasses implement `fetch_topic`."""
+
+    name: ClassVar[str]
+    signal_type: ClassVar[SignalType]
+
+    def is_configured(self) -> bool:
+        """False when the source can't run (e.g. missing credentials)."""
+        return True
+
+    @abstractmethod
+    def fetch_topic(self, topic: str, limit: int) -> list[Signal]:
+        """Return up to `limit` signals for a single topic (e.g. a language)."""
+
+    def fetch(self, topics: Sequence[str], limit_per_topic: int) -> list[Signal]:
+        """Fetch every topic, isolating failures per topic.
+
+        Raises SourceError only when every topic failed.
+        """
+        signals: list[Signal] = []
+        failures: list[str] = []
+        for topic in topics:
+            try:
+                signals.extend(self.fetch_topic(topic, limit_per_topic))
+            except Exception as exc:
+                logger.warning("Signal source %s failed for topic %s: %s", self.name, topic, exc)
+                failures.append(f"{topic}: {exc}")
+        if topics and len(failures) == len(topics):
+            raise SourceError(f"{self.name} failed for all topics ({failures[0]})")
+        return signals

@@ -46,6 +46,22 @@ class Settings(BaseSettings):
     adzuna_country: str = "br"
     market_collect_interval_hours: int = 24
 
+    # Signals (source adapters: github=trend, stackoverflow=question, reddit=pain).
+    # Each source has its own on/off flag. Reddit stays off by default because it
+    # needs OAuth credentials (https://www.reddit.com/prefs/apps, "script" or "web app").
+    signals_github_enabled: bool = True
+    signals_stackoverflow_enabled: bool = True
+    signals_reddit_enabled: bool = False
+    signals_collect_interval_hours: int = 6
+    signals_per_topic: int = 20
+    stackoverflow_window_days: int = 7
+    stackexchange_key: str = ""  # optional, raises the Stack Exchange API quota
+    reddit_client_id: str = ""
+    reddit_client_secret: str = ""
+    reddit_user_agent: str = "meridian/1.0"
+    # Comma-separated (plain str for the same reason as `languages`).
+    reddit_subreddits: str = "programming,learnprogramming,ExperiencedDevs"
+
     # App
     log_level: str = "INFO"
     app_version: str = "1.0.0"

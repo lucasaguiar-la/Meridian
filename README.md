@@ -72,9 +72,9 @@ Aguarde alguns segundos para o banco inicializar e as migrations rodarem. Depois
 
 | Serviço | URL |
 |---|---|
-| Frontend | http://localhost:3000 |
-| API (Swagger UI) | http://localhost:8000/docs |
-| API (health check) | http://localhost:8000/health |
+| Frontend | http://localhost:3010 |
+| API (Swagger UI) | http://localhost:8010/docs |
+| API (health check) | http://localhost:8010/health |
 
 ### 3. Verificar status
 
@@ -163,8 +163,25 @@ npm run preview   # visualizar o build localmente
 | GET | `/reports/trending` | Repos com maior crescimento (`days`: 7 ou 30) |
 | GET | `/reports/weekly` | Relatório semanal por linguagem |
 | GET | `/reports/monthly` | Relatório mensal por linguagem |
+| GET | `/signals` | Sinais coletados (`source`, `type`: trend/pain/question, `tag`, `limit`, `offset`) |
+| GET | `/signals/sources` | Fontes de sinais com estado (`enabled`, `configured`) |
+| POST | `/signals/collect` | Roda agora as fontes ligadas e devolve o resultado por fonte |
 
-Documentação interativa completa em `http://localhost:8000/docs`.
+Documentação interativa completa em `http://localhost:8010/docs`.
+
+---
+
+## Sinais (fontes)
+
+Cada fonte é um adaptador (`collector/signals/sources/`) que devolve sinais no mesmo formato: fonte, tipo, título, URL, tags, métrica bruta e data. O contrato está em `collector/signals/base.py` (`SignalSource.fetch_topic`), e os temas de busca são as linguagens de `LANGUAGES`.
+
+| Fonte | Tipo | O que coleta | Liga/desliga | Credenciais |
+|---|---|---|---|---|
+| `github` | tendência | repositórios mais estrelados da linguagem | `SIGNALS_GITHUB_ENABLED` | `GITHUB_TOKEN` (opcional) |
+| `stackoverflow` | pergunta | perguntas mais votadas da semana por tag | `SIGNALS_STACKOVERFLOW_ENABLED` | `STACKEXCHANGE_KEY` (opcional) |
+| `reddit` | dor | posts da semana que reclamam da linguagem (heurística por palavras-chave) | `SIGNALS_REDDIT_ENABLED` | `REDDIT_CLIENT_ID` e `REDDIT_CLIENT_SECRET` (obrigatórias) |
+
+Uma fonte ligada sem credenciais aparece como `skipped` na coleta. Para criar uma nova fonte: escreva o adaptador, registre-o em `collector/signals/registry.py` e adicione o flag `signals_<nome>_enabled` em `config/settings.py`. A coleta roda a cada `SIGNALS_COLLECT_INTERVAL_HOURS` horas no scheduler.
 
 ---
 
@@ -174,6 +191,7 @@ Documentação interativa completa em `http://localhost:8000/docs`.
 meridian/
 ├── api/                  # FastAPI: routers, schemas, dependencias
 ├── collector/            # ETL: github_client, market_client, pipeline, market_pipeline, scheduler
+│   └── signals/          # Adaptadores de fonte (github, stackoverflow, reddit), registro e pipeline
 ├── core/                 # Logica de dominio pura (transformer, metrics)
 ├── db/                   # Models SQLAlchemy, session, migrations Alembic
 ├── ai/                   # Integracao Gemini (Fase 2)
