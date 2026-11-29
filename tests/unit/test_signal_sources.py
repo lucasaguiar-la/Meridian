@@ -45,6 +45,7 @@ def test_github_source_maps_repositories_to_trend_signals():
     assert signal.url == "https://github.com/octocat/hello"
     assert signal.tags == ("python", "cli")
     assert signal.metric == 1234 and signal.metric_label == "stars"
+    assert signal.topic == "python"
     assert signal.published_at == datetime(2026, 11, 20, 10, 0, tzinfo=timezone.utc)
 
 
@@ -71,6 +72,7 @@ def test_stackoverflow_source_maps_questions_and_sends_params():
     assert signal.title == 'Why is "None" falsy?'
     assert signal.tags == ("python", "boolean")
     assert signal.metric == 42 and signal.metric_label == "score"
+    assert signal.topic == "python"
     assert signal.published_at == datetime.fromtimestamp(1763640000, tz=timezone.utc)
 
 
@@ -122,6 +124,7 @@ def test_reddit_source_fetches_token_then_maps_posts_to_pain_signals():
     assert signal.url == "https://www.reddit.com/r/rust/comments/abc/x/"
     assert signal.tags == ("rust",)
     assert signal.metric == 310 and signal.metric_label == "upvotes"
+    assert signal.topic == "rust"
 
 
 def test_reddit_uses_keyword_override_for_go():

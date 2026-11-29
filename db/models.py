@@ -166,6 +166,28 @@ class SignalRecord(Base):
     )
 
 
+class SignalSnapshot(Base):
+    """Daily metric of a signal under a topic, to measure a theme's growth over weeks."""
+    __tablename__ = "signal_snapshots"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    signal_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("signals.id", ondelete="CASCADE"), nullable=False
+    )
+    topic: Mapped[str] = mapped_column(String(100), nullable=False)
+    snapshot_date: Mapped[date] = mapped_column(Date, nullable=False)
+    metric: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    collected_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint("signal_id", "topic", "snapshot_date", name="uq_signal_snapshot_per_day"),
+        Index("ix_signal_snapshots_topic_date", "topic", "snapshot_date"),
+        Index("ix_signal_snapshots_signal_id", "signal_id"),
+    )
+
+
 class CollectorRun(Base):
     """Tracks each collector execution for observability."""
     __tablename__ = "collector_runs"

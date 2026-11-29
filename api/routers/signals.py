@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
@@ -5,11 +6,19 @@ from sqlalchemy import Text, cast, func, select
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_db
-from api.schemas.signal import SignalListMeta, SignalListOut, SignalOut, SignalSourceOut
+from api.schemas.signal import (
+    SignalGrowthOut,
+    SignalGrowthSeriesOut,
+    SignalListMeta,
+    SignalListOut,
+    SignalOut,
+    SignalSourceOut,
+)
 from collector.signals.base import SignalType
 from collector.signals.pipeline import collect_signals
 from collector.signals.registry import list_sources
-from db.models import SignalRecord
+from core.signal_growth import week_start, weekly_growth
+from db.models import SignalRecord, SignalSnapshot
 
 router = APIRouter(prefix="/signals", tags=["signals"])
 
@@ -53,6 +62,56 @@ def list_signals(
 @router.get("/sources", response_model=list[SignalSourceOut])
 def signal_sources() -> list[dict]:
     return list_sources()
+
+
+@router.get("/growth", response_model=SignalGrowthOut)
+def signal_growth(
+    topic: str = Query(..., min_length=1, description="Theme, e.g. a language such as python"),
+    source: Optional[str] = Query(None),
+    signal_type: Optional[SignalType] = Query(None, alias="type"),
+    weeks: int = Query(8, ge=1, le=52),
+    db: Session = Depends(get_db),
+) -> SignalGrowthOut:
+    """Weekly growth of a topic, one series per source (metrics differ by source)."""
+    topic = topic.strip().lower()
+    today = datetime.now(timezone.utc).date()
+    since = week_start(today) - timedelta(weeks=weeks - 1)
+
+    stmt = (
+        select(
+            SignalSnapshot.signal_id,
+            SignalSnapshot.snapshot_date,
+            SignalSnapshot.metric,
+            SignalRecord.source,
+            SignalRecord.signal_type,
+            SignalRecord.metric_label,
+        )
+        .join(SignalRecord, SignalRecord.id == SignalSnapshot.signal_id)
+        .where(SignalSnapshot.topic == topic, SignalSnapshot.snapshot_date >= since)
+    )
+    if source:
+        stmt = stmt.where(SignalRecord.source == source)
+    if signal_type:
+        stmt = stmt.where(SignalRecord.signal_type == signal_type.value)
+
+    by_source: dict[str, dict] = {}
+    for row in db.execute(stmt):
+        entry = by_source.setdefault(
+            row.source,
+            {"type": row.signal_type, "metric_label": row.metric_label, "rows": []},
+        )
+        entry["rows"].append((row.signal_id, row.snapshot_date, row.metric))
+
+    series = [
+        SignalGrowthSeriesOut(
+            source=name,
+            type=entry["type"],
+            metric_label=entry["metric_label"],
+            points=weekly_growth(entry["rows"], weeks, today),
+        )
+        for name, entry in sorted(by_source.items())
+    ]
+    return SignalGrowthOut(topic=topic, weeks=weeks, series=series)
 
 
 @router.post("/collect")

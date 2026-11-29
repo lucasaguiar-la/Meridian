@@ -34,6 +34,7 @@ class Signal:
     metric: int  # raw upstream number (stars, score, upvotes...)
     published_at: datetime  # timezone-aware, UTC
     metric_label: str = ""  # unit of `metric`, e.g. "stars", "score", "upvotes"
+    topic: str = ""  # the theme that was searched (a language), used for history/growth
 
     def __post_init__(self) -> None:
         if self.published_at.tzinfo is None:

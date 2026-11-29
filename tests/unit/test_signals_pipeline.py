@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from unittest.mock import MagicMock, patch
 
 from collector.signals import pipeline
@@ -7,10 +7,10 @@ from collector.signals.base import Signal, SignalSource, SignalType, SourceError
 NOW = datetime(2026, 11, 20, tzinfo=timezone.utc)
 
 
-def _signal(url="https://x/1", tags=("python",), metric=1, source="github"):
+def _signal(url="https://x/1", tags=("python",), metric=1, source="github", topic="python"):
     return Signal(
         source=source, type=SignalType.TREND, title="t", url=url,
-        tags=tags, metric=metric, published_at=NOW,
+        tags=tags, metric=metric, published_at=NOW, topic=topic,
     )
 
 
@@ -53,13 +53,47 @@ def test_same_url_from_different_sources_is_not_merged():
 def test_collect_signals_isolates_source_errors():
     ok = _FakeSource("ok", signals=[_signal(url="https://x/1"), _signal(url="https://x/2")])
     bad = _FakeSource("bad", error=SourceError("down"))
+    fake_store = lambda db, raw: {"fetched": len(raw), "stored": len(raw), "snapshots": len(raw)}  # noqa: E731
     with patch.object(pipeline, "SessionLocal", return_value=MagicMock()), patch.object(
-        pipeline, "_upsert_signals", side_effect=lambda db, sigs: len(sigs)
+        pipeline, "store_signals", side_effect=fake_store
     ):
         results = pipeline.collect_signals(sources=[ok, bad], topics=["python"], limit_per_topic=5)
 
-    assert results[0] == {"source": "ok", "type": "trend", "fetched": 2, "stored": 2}
+    assert results[0] == {
+        "source": "ok", "type": "trend", "fetched": 2, "stored": 2, "snapshots": 2,
+    }
     assert results[1]["source"] == "bad" and "down" in results[1]["error"]
+
+
+def test_merge_keeps_first_topic():
+    merged = pipeline.merge_signals([_signal(topic="python"), _signal(topic="go")])
+    assert len(merged) == 1 and merged[0].topic == "python"
+
+
+def test_same_item_under_two_topics_yields_two_snapshots():
+    raw = [_signal(topic="python", metric=10), _signal(topic="go", metric=10)]
+    ids = {("github", "https://x/1"): 7}
+    rows = pipeline.build_snapshot_rows(raw, ids, date(2026, 11, 20))
+    assert sorted((r["signal_id"], r["topic"]) for r in rows) == [(7, "go"), (7, "python")]
+    assert all(r["snapshot_date"] == date(2026, 11, 20) and r["metric"] == 10 for r in rows)
+
+
+def test_snapshots_skip_signals_without_topic_or_id():
+    raw = [_signal(topic=""), _signal(url="https://x/2", topic="python")]
+    ids = {("github", "https://x/1"): 1}  # https://x/2 was not stored (e.g. oversized URL)
+    assert pipeline.build_snapshot_rows(raw, ids, date(2026, 11, 20)) == []
+
+
+def test_store_signals_writes_registry_and_snapshots():
+    raw = [_signal(topic="python"), _signal(topic="go")]
+    db = MagicMock()
+    with patch.object(pipeline, "_upsert_signals", return_value={("github", "https://x/1"): 3}), patch.object(
+        pipeline, "_upsert_snapshots", side_effect=lambda d, rows: len(rows)
+    ) as snapshots:
+        result = pipeline.store_signals(db, raw)
+
+    assert result == {"fetched": 1, "stored": 1, "snapshots": 2}
+    assert len(snapshots.call_args.args[1]) == 2
 
 
 def test_collect_signals_reports_skipped_sources_from_registry():

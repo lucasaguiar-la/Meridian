@@ -34,6 +34,7 @@ class GitHubSource(SignalSource):
                     tags=tuple(dict.fromkeys(tags)),
                     metric=int(repo.get("stargazers_count", 0)),
                     metric_label="stars",
+                    topic=topic,
                     published_at=from_iso(repo["pushed_at"]),
                 )
             )

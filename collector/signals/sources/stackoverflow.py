@@ -51,6 +51,7 @@ class StackOverflowSource(SignalSource):
                 tags=tuple(item.get("tags") or [topic]),
                 metric=int(item.get("score", 0)),
                 metric_label="score",
+                topic=topic,
                 published_at=from_timestamp(item["creation_date"]),
             )
             for item in items[:limit]

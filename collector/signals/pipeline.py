@@ -1,4 +1,5 @@
 import logging
+from datetime import date, datetime, timezone
 from typing import Optional, Sequence
 
 from sqlalchemy import func
@@ -9,7 +10,7 @@ from collector.languages import get_active_languages
 from collector.signals.base import Signal, SignalSource
 from collector.signals.registry import build_enabled_sources
 from config.settings import settings
-from db.models import SignalRecord
+from db.models import SignalRecord, SignalSnapshot
 from db.session import SessionLocal
 
 logger = logging.getLogger("meridian.signals")
@@ -40,11 +41,13 @@ def merge_signals(signals: Sequence[Signal]) -> list[Signal]:
             metric=max(existing.metric, signal.metric),
             metric_label=existing.metric_label,
             published_at=existing.published_at,
+            topic=existing.topic,
         )
     return list(merged.values())
 
 
-def _upsert_signals(db: Session, signals: Sequence[Signal]) -> int:
+def _upsert_signals(db: Session, signals: Sequence[Signal]) -> dict[tuple[str, str], int]:
+    """Upsert the signal registry; returns {(source, url): id} for the stored rows."""
     rows = []
     for s in signals:
         if len(s.url) > MAX_URL_LENGTH:
@@ -63,7 +66,7 @@ def _upsert_signals(db: Session, signals: Sequence[Signal]) -> int:
             }
         )
     if not rows:
-        return 0
+        return {}
 
     stmt = insert(SignalRecord).values(rows)
     stmt = stmt.on_conflict_do_update(
@@ -75,9 +78,51 @@ def _upsert_signals(db: Session, signals: Sequence[Signal]) -> int:
             "metric_label": stmt.excluded.metric_label,
             "collected_at": func.now(),
         },
+    ).returning(SignalRecord.id, SignalRecord.source, SignalRecord.url)
+    return {(r.source, r.url): r.id for r in db.execute(stmt)}
+
+
+def build_snapshot_rows(
+    raw: Sequence[Signal], ids: dict[tuple[str, str], int], snapshot_date: date
+) -> list[dict]:
+    """One row per (signal, topic) seen today.
+
+    Built from the signals *before* merging, so the same item found under two
+    topics yields two snapshots. Signals without a topic are not tracked.
+    """
+    rows: dict[tuple[int, str], dict] = {}
+    for s in raw:
+        signal_id = ids.get((s.source, s.url))
+        if signal_id is None or not s.topic:
+            continue
+        rows[(signal_id, s.topic)] = {
+            "signal_id": signal_id,
+            "topic": s.topic,
+            "snapshot_date": snapshot_date,
+            "metric": s.metric,
+        }
+    return list(rows.values())
+
+
+def _upsert_snapshots(db: Session, rows: Sequence[dict]) -> int:
+    if not rows:
+        return 0
+    stmt = insert(SignalSnapshot).values(list(rows))
+    stmt = stmt.on_conflict_do_update(
+        constraint="uq_signal_snapshot_per_day",
+        set_={"metric": stmt.excluded.metric, "collected_at": func.now()},
     )
     db.execute(stmt)
     return len(rows)
+
+
+def store_signals(db: Session, raw: Sequence[Signal]) -> dict:
+    """Store the registry rows and today's history snapshots."""
+    merged = merge_signals(raw)
+    ids = _upsert_signals(db, merged)
+    today = datetime.now(timezone.utc).date()
+    snapshots = _upsert_snapshots(db, build_snapshot_rows(raw, ids, today))
+    return {"fetched": len(merged), "stored": len(ids), "snapshots": snapshots}
 
 
 def collect_source(source: SignalSource, topics: Sequence[str], limit: int) -> dict:
@@ -85,11 +130,13 @@ def collect_source(source: SignalSource, topics: Sequence[str], limit: int) -> d
     base = {"source": source.name, "type": source.signal_type.value}
     db: Session = SessionLocal()
     try:
-        signals = merge_signals(source.fetch(topics, limit))
-        stored = _upsert_signals(db, signals)
+        counts = store_signals(db, source.fetch(topics, limit))
         db.commit()
-        logger.info("Collected %d signals from %s", stored, source.name)
-        return {**base, "fetched": len(signals), "stored": stored}
+        logger.info(
+            "Collected %d signals (%d snapshots) from %s",
+            counts["stored"], counts["snapshots"], source.name,
+        )
+        return {**base, **counts}
     except Exception as exc:
         db.rollback()
         logger.warning("Signal collection failed for %s: %s", source.name, exc)

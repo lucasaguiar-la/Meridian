@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import date, datetime
+from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -32,3 +33,25 @@ class SignalSourceOut(BaseModel):
     type: str
     enabled: bool
     configured: bool
+
+
+class SignalGrowthPointOut(BaseModel):
+    week_start: date
+    partial: bool
+    signal_count: int
+    metric_total: int
+    signal_count_change_pct: Optional[float] = None
+    metric_total_change_pct: Optional[float] = None
+
+
+class SignalGrowthSeriesOut(BaseModel):
+    source: str
+    type: str
+    metric_label: str
+    points: list[SignalGrowthPointOut]
+
+
+class SignalGrowthOut(BaseModel):
+    topic: str
+    weeks: int
+    series: list[SignalGrowthSeriesOut]

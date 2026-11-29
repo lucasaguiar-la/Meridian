@@ -91,6 +91,7 @@ class RedditSource(SignalSource):
                     tags=tuple(dict.fromkeys([topic, post["subreddit"]])),
                     metric=int(post.get("score", 0)),
                     metric_label="upvotes",
+                    topic=topic,
                     published_at=from_timestamp(post["created_utc"]),
                 )
             )
