@@ -1,3 +1,5 @@
+🇧🇷 [Leia em Português](README.pt-BR.md)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/meridian-identidade/redes-e-readme/readme-header-1600x400-escuro.svg">
   <img alt="Meridian" src="brand/meridian-identidade/redes-e-readme/readme-header-1600x400-claro.svg">
@@ -5,78 +7,93 @@
 
 # Meridian
 
-Plataforma de insights sobre repositórios do GitHub por linguagem. Coleta dados em tempo real via API do GitHub, armazena histórico de métricas e disponibiliza rankings, tendências e análises via API REST e interface web.
+A radar for developer trends and unmet needs. Meridian collects data from GitHub and other public sources to find repositories that are growing but not yet famous, and problems people keep asking about but nobody has solved. The goal is to turn that data, plus your CV, into portfolio project ideas backed by real evidence. Open source and self-hosted.
+
+## Status
+
+What works today: a GitHub collector that stores daily metric snapshots, rankings and trending lists per language, weekly and monthly reports, a job market radar, a REST API and a web interface.
+
+What is planned: more sources (Hacker News, dev.to, Stack Exchange), filters that skip well-known repositories, pain-point detection, and project ideas generated from your CV. See [Where it's going](#where-its-going).
 
 ## Stack
 
-| Camada | Tecnologia |
+| Layer | Technology |
 |---|---|
-| Frontend | React 18 + Vite + Tailwind CSS |
-| API | FastAPI + Uvicorn |
-| Banco de dados | PostgreSQL 16 |
-| ORM / Migrations | SQLAlchemy 2 + Alembic |
-| Collector | Python + APScheduler |
-| Containers | Docker + Docker Compose |
+| Frontend | React 18, Vite, Tailwind CSS |
+| API | FastAPI, Uvicorn |
+| Database | PostgreSQL 16 |
+| ORM and migrations | SQLAlchemy 2, Alembic |
+| Collector | Python, APScheduler |
+| Containers | Docker, Docker Compose |
 
-## Funcionalidades
+## Features
 
-- Coleta automatizada dos top repositórios por linguagem (Python, JavaScript, TypeScript, Go, Rust e mais)
-- Histórico de métricas com snapshots diários (estrelas, forks, issues, engagement score)
-- Rankings por linguagem com ordenação por estrelas, engajamento ou crescimento
-- Trending: repositórios com maior crescimento de estrelas nos últimos 7 ou 30 dias
-- Busca por nome ou descrição com filtro de linguagem
-- Detalhe do repositório com gráfico histórico de estrelas
-- Relatórios semanais e mensais por linguagem (top por estrelas, engajamento e crescimento), com geração sob demanda pela interface
-- Radar de mercado de trabalho por linguagem (fontes: Adzuna e RemoteOK), comparando popularidade no GitHub com demanda de vagas
-- API REST documentada com Swagger UI
-- Logs estruturados (JSON), health checks e registro de cada execução do collector
+- Collects the top repositories per language from the GitHub API (Python, JavaScript, TypeScript, Go, Rust, Java, C++, C#, Kotlin and Swift are supported; the default set is configurable).
+- Keeps a daily snapshot of stars, forks, open issues and an engagement score, so you can see how a repository changes over time.
+- Ranks repositories per language by stars, engagement or growth.
+- Trending: the repositories that gained the most stars in the last 7 or 30 days.
+- Search by name or description, with a language filter.
+- Repository page with a star history chart.
+- Weekly and monthly reports per language, which you can also generate on demand from the interface.
+- Job market radar per language, using Adzuna and RemoteOK, to compare what is popular on GitHub with what companies are hiring for.
+- REST API with Swagger UI.
+- JSON logs, health checks, and a record of every collector run.
 
----
+## Where it's going
 
-## Subir tudo com Docker Compose
+Meridian is moving from "what is popular" to "what is worth building". These items are planned and not implemented yet:
 
-Esta é a forma recomendada. Sobe o banco, a API, o collector e o frontend com um único comando.
+- **Several sources, one format.** Each source gets an adapter that returns signals in a common shape (source, type, title, URL, tags, raw metric, date). GitHub, Hacker News, dev.to and Stack Exchange come first, all through their official APIs. Each source can be turned on or off. Reddit is optional and off by default, because its API requires approval.
+- **No scraping.** Platforms without an API are out of scope, or can be added through a file you import yourself.
+- **Trends that hold up.** Scores are normalized inside each source and time window, since Hacker News points, GitHub reactions and Stack Overflow votes are not comparable. A topic only counts as rising if it shows up in at least two independent sources, and old signals lose weight.
+- **Rising, not famous.** GitHub searches filtered by creation and push date, a configurable star range (for example 50 to 1,000), no forks or archived repos, and no awesome-lists, tutorials or templates. Today's top repositories become a blocklist instead of the front page.
+- **Pain points.** Open issues ranked by reactions, feature requests, unanswered questions, and phrases like "is there a tool for..." or "alternative to...".
+- **Ideas from your CV.** You paste your CV, review the profile extracted from it, and get five project ideas. Each one lists the problem, links to the signals behind it, an MVP, a stack that builds on what you already know, what it shows in a portfolio, the risks, and the first three steps. Output is validated in code: the schema must match, the cited signals must exist, and a GitHub check must confirm there is room for the idea.
+- **Your data stays with you.** In a self-hosted setup, your profile and history live on your server, and you bring your own API key or local model.
 
-### 1. Configurar variáveis de ambiente
+## Run with Docker Compose
+
+This is the recommended way. One command starts the database, the API, the collector and the frontend.
+
+### 1. Configure environment variables
 
 ```bash
 cp .env.example .env
 ```
 
-Editar `.env` e preencher:
+Edit `.env` and set:
 
 ```
-POSTGRES_PASSWORD=sua_senha_aqui
-GITHUB_TOKEN=ghp_seu_token_aqui
+POSTGRES_PASSWORD=your_password_here
+GITHUB_TOKEN=ghp_your_token_here
 ```
 
-O `GITHUB_TOKEN` aumenta o rate limit de 60 para 5.000 requests/hora.
-Crie um em [github.com/settings/tokens](https://github.com/settings/tokens) (escopo `public_repo` é suficiente).
+A `GITHUB_TOKEN` raises the GitHub rate limit from 60 to 5,000 requests per hour. Create one at [github.com/settings/tokens](https://github.com/settings/tokens). The `public_repo` scope is enough.
 
-Opcional, para o radar de mercado de trabalho por linguagem:
+Optional, for the job market radar:
 
 ```
-ADZUNA_APP_ID=seu_app_id
-ADZUNA_APP_KEY=sua_app_key
+ADZUNA_APP_ID=your_app_id
+ADZUNA_APP_KEY=your_app_key
 ```
 
-Crie uma conta gratuita em [developer.adzuna.com](https://developer.adzuna.com) para obter essas credenciais. Sem elas, a fonte Adzuna fica desativada (erro tratado, sem quebrar a coleta) e só a fonte RemoteOK (não exige credenciais) é usada.
+You can get these for free at [developer.adzuna.com](https://developer.adzuna.com). Without them, Adzuna is skipped and only RemoteOK (no credentials needed) is used. The collection does not fail.
 
-### 2. Subir os containers
+### 2. Start the containers
 
 ```bash
 docker compose up -d
 ```
 
-Aguarde alguns segundos para o banco inicializar e as migrations rodarem. Depois:
+Wait a few seconds for the database to start and the migrations to run. Then:
 
-| Serviço | URL |
+| Service | URL |
 |---|---|
 | Frontend | http://localhost:3010 |
 | API (Swagger UI) | http://localhost:8010/docs |
 | API (health check) | http://localhost:8010/health |
 
-### 3. Verificar status
+### 3. Check that everything is running
 
 ```bash
 docker compose ps
@@ -86,72 +103,80 @@ docker compose logs collector
 
 ---
 
-## Desenvolvimento local (sem Docker)
+## Local development (without Docker)
 
 ### Backend
 
-Pré-requisito: PostgreSQL rodando localmente.
+You need PostgreSQL running locally.
 
 ```bash
-# Criar e ativar ambiente virtual
+# Create and activate a virtual environment
 python -m venv venv
 .\venv\Scripts\activate        # Windows
 source venv/bin/activate       # Linux / macOS
 
-# Instalar dependências
+# Install dependencies
 pip install -r requirements.txt
 
-# Copiar e configurar variáveis
+# Copy and edit the environment file
 cp .env.example .env
-# Editar .env: DATABASE_URL, GITHUB_TOKEN
+# Set DATABASE_URL and GITHUB_TOKEN
 
-# Rodar migrations
+# Run migrations
 alembic upgrade head
 
-# Iniciar a API (modo reload para desenvolvimento)
+# Start the API with auto-reload
 uvicorn api.main:app --reload --port 8000
 ```
 
-Rodar o collector manualmente (uma única coleta):
+Run a single collection by hand:
 
 ```bash
 python -c "from collector.pipeline import run_full_collection; run_full_collection()"
 ```
 
-Rodar a coleta de mercado de trabalho manualmente (Adzuna + RemoteOK):
+Run the job market collection by hand (Adzuna and RemoteOK):
 
 ```bash
 python -c "from collector.market_pipeline import run_full_market_collection; print(run_full_market_collection())"
 ```
 
+Run the tests:
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
 ### Frontend
 
-Pré-requisito: Node.js 20+. A API deve estar rodando em `localhost:8000`.
+You need Node.js 20 or newer, and the API running on `localhost:8000`.
 
 ```bash
 cd frontend
 
-# Instalar dependências
+# Install dependencies
 npm install
 
-# Iniciar servidor de desenvolvimento
+# Start the dev server
 npm run dev
 ```
 
-Abre em `http://localhost:5173`. O Vite faz proxy automático de `/api` para `localhost:8000`, sem CORS.
+It opens at `http://localhost:5173`. Vite proxies `/api` to `localhost:8000`, so there are no CORS issues.
 
 ```bash
-# Build de produção
+# Production build
 npm run build
-npm run preview   # visualizar o build localmente
+npm run preview   # serve the build locally
 ```
 
 ---
 
-## Endpoints da API
+## API endpoints
 
-| Método | Rota | Descrição |
+| Method | Route | Description |
 |---|---|---|
+<<<<<<< HEAD
 | GET | `/health` | Status da API e conexão com banco |
 | GET | `/collector/status` | Última execução do collector |
 | GET | `/languages` | Lista de linguagens coletadas com contagem de repositórios e de vagas abertas |
@@ -182,29 +207,51 @@ Cada fonte é um adaptador (`collector/signals/sources/`) que devolve sinais no 
 | `reddit` | dor | posts da semana que reclamam da linguagem (heurística por palavras-chave) | `SIGNALS_REDDIT_ENABLED` | `REDDIT_CLIENT_ID` e `REDDIT_CLIENT_SECRET` (obrigatórias) |
 
 Uma fonte ligada sem credenciais aparece como `skipped` na coleta. Para criar uma nova fonte: escreva o adaptador, registre-o em `collector/signals/registry.py` e adicione o flag `signals_<nome>_enabled` em `config/settings.py`. A coleta roda a cada `SIGNALS_COLLECT_INTERVAL_HOURS` horas no scheduler.
+=======
+| GET | `/health` | API status and database connection |
+| GET | `/collector/status` | Last collector run |
+| GET | `/languages` | Collected languages, with repository and open job counts |
+| GET | `/languages/{lang}/ranking` | Top repositories for a language (`metric`: stars, engagement, growth) |
+| GET | `/languages/{lang}/market` | Open jobs for a language (Adzuna needs `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`; RemoteOK needs nothing) |
+| GET | `/repositories/{id}` | A repository with its latest metrics snapshot |
+| GET | `/repositories/{id}/history` | Snapshot history (`days`: 1 to 365) |
+| GET | `/repositories/search/` | Search by name or description |
+| GET | `/reports/trending` | Repositories with the most star growth (`days`: 7 or 30) |
+| GET | `/reports/weekly` | Weekly report per language |
+| GET | `/reports/monthly` | Monthly report per language |
+| POST | `/reports/generate` | Generate a report on demand |
+
+Full interactive docs are at `http://localhost:8010/docs` (Docker) or `http://localhost:8000/docs` (local).
+>>>>>>> e706d77f1098f84e6b8bd7a2192c9e6f33d7c235
 
 ---
 
-## Estrutura do projeto
+## Project structure
 
 ```
 meridian/
-├── api/                  # FastAPI: routers, schemas, dependencias
+├── api/                  # FastAPI: routers, schemas, dependencies
 ├── collector/            # ETL: github_client, market_client, pipeline, market_pipeline, scheduler
+<<<<<<< HEAD
 │   └── signals/          # Adaptadores de fonte (github, stackoverflow, reddit), registro e pipeline
 ├── core/                 # Logica de dominio pura (transformer, metrics)
 ├── db/                   # Models SQLAlchemy, session, migrations Alembic
 ├── ai/                   # Integracao Gemini (Fase 2)
+=======
+├── core/                 # Pure domain logic (transformer, metrics)
+├── db/                   # SQLAlchemy models, session, Alembic migrations
+├── ai/                   # Placeholder for the AI layer
+>>>>>>> e706d77f1098f84e6b8bd7a2192c9e6f33d7c235
 ├── config/               # Settings (Pydantic BaseSettings), logger
 ├── frontend/             # React + Vite + Tailwind CSS
 │   ├── src/
-│   │   ├── api/          # client.js: funções fetch para a API
+│   │   ├── api/          # client.js: fetch helpers for the API
 │   │   ├── components/   # Navbar, RepoCard, HistoryChart, badges...
 │   │   └── pages/        # Home, Ranking, Trending, Reports, RepoDetail, Search
 │   ├── Dockerfile
 │   └── nginx.conf
-├── brand/                # Identidade visual: guia, tokens, fontes, redes e logos para impressão
-├── tests/
+├── brand/                # Visual identity: guide, tokens, fonts, social assets, print logos
+├── tests/                # Unit tests (pytest)
 ├── Dockerfile
 ├── docker-compose.yml
 ├── alembic.ini
@@ -216,13 +263,13 @@ meridian/
 
 ## Roadmap
 
-- **Fase 1 (atual):** MVP com coleta, API REST, frontend React, Docker, migrations, logs, relatórios semanais/mensais e radar de mercado de trabalho por linguagem (Adzuna + RemoteOK)
-- **Fase 2:** Integração Gemini para resumos de IA, CI/CD com GitHub Actions
-- **Fase 3:** Redis cache, Celery workers, alertas por webhook, relatórios em PDF
-- **Fase 4:** Dashboard avançado, autenticação, Prometheus + Grafana, multiusuário
+- **Phase 1 (done):** GitHub collector, REST API, React frontend, Docker, migrations, logs, weekly and monthly reports, job market radar.
+- **Phase 2:** Source adapters and a `signals` table with history. Hacker News, dev.to and Stack Exchange. Score normalization and the "rising in at least two sources" rule. Filters for rising, non-famous GitHub repositories.
+- **Phase 3:** Pain-point detection. AI labels signals in batches during collection. CV profile extraction and idea generation with validation. A fake LLM provider for tests, plus an evaluation set.
+- **Phase 4:** Saving and tracking ideas, export to README and issue skeletons, demand versus supply map by topic, a new home page built around the weekly radar.
 
 ---
 
-## Licença
+## License
 
-MIT. Veja [LICENSE](./LICENSE).
+MIT. See [LICENSE](./LICENSE).
