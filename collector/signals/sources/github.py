@@ -1,7 +1,7 @@
 from typing import Optional, Sequence
 
-from collector.github_client import GitHubClient, parse_repo_topics
-from collector.signals.base import Signal, SignalSource, SignalType, from_iso
+from collector.github_client import GitHubClient, build_search_query, parse_repo_topics
+from collector.signals.base import Signal, SignalSource, SignalType, from_iso, logger
 from config.settings import settings
 
 
@@ -60,16 +60,11 @@ class GitHubSource(SignalSource):
         if self._client is None:
             self._client = GitHubClient()
         result = self._client.search_repositories(
-            language=topic,
-            per_page=limit,
-            created_within_days=self._created_within_days,
-            pushed_within_days=self._pushed_within_days,
-            min_stars=self._min_stars,
-            max_stars=self._max_stars,
-            exclude_forks=self._exclude_forks,
-            exclude_archived=self._exclude_archived,
-            repo_topics=self._repo_topics,
+            language=topic, per_page=limit, **self._search_args()
         )
+
+        if not result.get("items"):
+            self._warn_empty(topic)
 
         signals = []
         for repo in result.get("items", [])[:limit]:
@@ -92,3 +87,29 @@ class GitHubSource(SignalSource):
                 )
             )
         return signals
+
+    def _search_args(self) -> dict:
+        return dict(
+            created_within_days=self._created_within_days,
+            pushed_within_days=self._pushed_within_days,
+            min_stars=self._min_stars,
+            max_stars=self._max_stars,
+            exclude_forks=self._exclude_forks,
+            exclude_archived=self._exclude_archived,
+            repo_topics=self._repo_topics,
+        )
+
+    def _warn_empty(self, topic: str) -> None:
+        """Say why a search came back empty: the filters are strict and stack up."""
+        query = build_search_query(topic, **self._search_args())
+        if self._repo_topics:
+            hint = (
+                "SIGNALS_GITHUB_TOPICS is ANDed (the repository must have ALL of "
+                f"{', '.join(self._repo_topics)}) and many repositories have no topics "
+                "at all; try fewer topics, or none"
+            )
+        else:
+            hint = "try a wider star range or longer created/pushed windows"
+        logger.warning(
+            "GitHub search for %s returned no repositories (query: %s); %s", topic, query, hint
+        )

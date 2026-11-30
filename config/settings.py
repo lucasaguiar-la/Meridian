@@ -80,8 +80,10 @@ class Settings(BaseSettings):
     # Forks and archived repos are noise when hunting for new projects.
     signals_github_exclude_forks: bool = True
     signals_github_exclude_archived: bool = True
-    # Optional GitHub `topic:` filters (comma-separated, plain str like `languages`);
-    # a repository must have all of them. Empty = no topic filter.
+    # Optional GitHub `topic:` filters (comma-separated, plain str like `languages`).
+    # They are ANDed: "cli,ai" only returns repositories that have BOTH topics, and
+    # many repositories have no topics at all, so each extra topic can shrink the
+    # results a lot (an empty search is logged as a warning). Empty = no topic filter.
     signals_github_topics: str = ""
     # No credentials needed, so they run by default.
     signals_hackernews_enabled: bool = True

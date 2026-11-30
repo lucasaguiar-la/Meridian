@@ -314,3 +314,49 @@ def test_github_source_can_turn_the_filters_off():
     GitHubSource(client=client, created_within_days=0, pushed_within_days=0).fetch_topic("go", 3)
     kwargs = client.search_repositories.call_args.kwargs
     assert kwargs["created_within_days"] == 0 and kwargs["pushed_within_days"] == 0
+
+
+def _empty_github_source(**kwargs):
+    client = MagicMock()
+    client.search_repositories.return_value = {"items": [], "total_count": 0}
+    return GitHubSource(client=client, **kwargs)
+
+
+def test_empty_github_search_logs_a_warning_with_the_query(caplog):
+    source = _empty_github_source(
+        created_within_days=365, pushed_within_days=30, min_stars=50, max_stars=1000,
+        exclude_forks=True, exclude_archived=True, repo_topics=[],
+    )
+    with caplog.at_level("WARNING", logger="meridian.signals"):
+        assert source.fetch_topic("python", 5) == []
+    [record] = [r for r in caplog.records if r.levelname == "WARNING"]
+    message = record.getMessage()
+    assert "no repositories" in message and "python" in message
+    assert "language:python stars:50..1000 fork:false archived:false" in message
+    assert "wider star range" in message
+
+
+def test_empty_search_with_topics_explains_the_and_rule(caplog):
+    source = _empty_github_source(
+        min_stars=50, max_stars=1000, created_within_days=0, pushed_within_days=0,
+        exclude_forks=True, exclude_archived=True, repo_topics=["cli", "ai"],
+    )
+    with caplog.at_level("WARNING", logger="meridian.signals"):
+        source.fetch_topic("rust", 5)
+    message = caplog.records[-1].getMessage()
+    assert "topic:cli topic:ai" in message
+    assert "ANDed" in message and "ALL of cli, ai" in message and "no topics" in message
+
+
+def test_non_empty_github_search_does_not_warn(caplog):
+    client = MagicMock()
+    client.search_repositories.return_value = {
+        "items": [{
+            "full_name": "a/b", "description": "", "html_url": "https://github.com/a/b",
+            "topics": [], "stargazers_count": 60, "pushed_at": "2026-11-20T10:00:00Z",
+        }]
+    }
+    source = GitHubSource(client=client, repo_topics=["cli"])
+    with caplog.at_level("WARNING", logger="meridian.signals"):
+        assert len(source.fetch_topic("python", 5)) == 1
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
