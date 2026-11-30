@@ -55,3 +55,44 @@ class SignalGrowthOut(BaseModel):
     topic: str
     weeks: int
     series: list[SignalGrowthSeriesOut]
+
+
+class TrendingTopSignalOut(BaseModel):
+    title: str
+    url: str
+    percentile: float
+    decay_weight: float
+    metric: int
+    metric_label: str
+
+
+class TrendingSourceOut(BaseModel):
+    source: str
+    type: str
+    score: float
+    signal_count: int
+    corroborates: bool
+    top_signal: TrendingTopSignalOut
+
+
+class TrendingTopicOut(BaseModel):
+    topic: str
+    score: float
+    trending: bool
+    source_count: int  # sources that corroborate the topic
+    sources: list[TrendingSourceOut]
+
+
+class TrendingSkippedSourceOut(BaseModel):
+    source: str
+    reason: str
+    signal_count: int
+    min_sample: int
+
+
+class TrendingOut(BaseModel):
+    window_days: int
+    generated_at: datetime
+    sources_scored: list[str]
+    sources_skipped: list[TrendingSkippedSourceOut]
+    data: list[TrendingTopicOut]

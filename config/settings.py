@@ -54,6 +54,12 @@ class Settings(BaseSettings):
     signals_reddit_enabled: bool = False
     signals_collect_interval_hours: int = 6
     signals_per_topic: int = 20
+    # Trending score: percentile inside each source/window, decayed by signal age.
+    signals_decay_half_life_days: float = 7.0
+    signals_trending_min_sources: int = 2
+    signals_trending_min_percentile: float = 50.0
+    signals_trending_top_n: int = 5
+    signals_percentile_min_sample: int = 5
     stackoverflow_window_days: int = 7
     stackexchange_key: str = ""  # optional, raises the Stack Exchange API quota
     reddit_client_id: str = ""

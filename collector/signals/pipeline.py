@@ -77,6 +77,8 @@ def _upsert_signals(db: Session, signals: Sequence[Signal]) -> dict[tuple[str, s
             "tags": stmt.excluded.tags,
             "metric": stmt.excluded.metric,
             "metric_label": stmt.excluded.metric_label,
+            # GitHub's date is `pushed_at`, which moves; the trending decay needs it fresh.
+            "published_at": stmt.excluded.published_at,
             "collected_at": func.now(),
         },
     ).returning(SignalRecord.id, SignalRecord.source, SignalRecord.url)

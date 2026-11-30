@@ -13,11 +13,14 @@ from api.schemas.signal import (
     SignalListOut,
     SignalOut,
     SignalSourceOut,
+    TrendingOut,
 )
 from collector.signals.base import SignalType
 from collector.signals.pipeline import collect_signals
 from collector.signals.registry import list_sources
+from config.settings import settings
 from core.signal_growth import week_start, weekly_growth
+from core.signal_scoring import ScoringConfig, SignalPoint, score_topics
 from db.models import SignalRecord, SignalSnapshot
 
 router = APIRouter(prefix="/signals", tags=["signals"])
@@ -112,6 +115,86 @@ def signal_growth(
         for name, entry in sorted(by_source.items())
     ]
     return SignalGrowthOut(topic=topic, weeks=weeks, series=series)
+
+
+@router.get("/trending", response_model=TrendingOut)
+def trending_topics(
+    window_days: int = Query(7, ge=1, le=90, description="Time window of the percentiles"),
+    limit: int = Query(20, ge=1, le=200),
+    trending_only: bool = Query(False, description="Only topics backed by enough sources"),
+    signal_type: Optional[SignalType] = Query(None, alias="type"),
+    db: Session = Depends(get_db),
+) -> TrendingOut:
+    """Topics ranked across sources.
+
+    Each metric becomes a percentile inside its own source and window, decays
+    with the signal's age, and a topic is `trending` only when at least
+    `SIGNALS_TRENDING_MIN_SOURCES` independent sources back it.
+    """
+    now = datetime.now(timezone.utc)
+    since = now.date() - timedelta(days=window_days - 1)
+
+    stmt = (
+        select(
+            SignalSnapshot.signal_id,
+            SignalSnapshot.topic,
+            SignalSnapshot.snapshot_date,
+            SignalSnapshot.metric,
+            SignalRecord.source,
+            SignalRecord.signal_type,
+            SignalRecord.title,
+            SignalRecord.url,
+            SignalRecord.metric_label,
+            SignalRecord.published_at,
+        )
+        .join(SignalRecord, SignalRecord.id == SignalSnapshot.signal_id)
+        .where(SignalSnapshot.snapshot_date >= since)
+    )
+    if signal_type:
+        stmt = stmt.where(SignalRecord.signal_type == signal_type.value)
+
+    # Keep each (signal, topic) at its latest snapshot inside the window.
+    latest: dict[tuple[int, str], object] = {}
+    for row in db.execute(stmt):
+        key = (row.signal_id, row.topic)
+        if key not in latest or row.snapshot_date >= latest[key].snapshot_date:
+            latest[key] = row
+
+    points = [
+        SignalPoint(
+            signal_id=r.signal_id,
+            source=r.source,
+            signal_type=r.signal_type,
+            topic=r.topic,
+            title=r.title,
+            url=r.url,
+            metric=r.metric,
+            metric_label=r.metric_label,
+            published_at=r.published_at,
+        )
+        for r in latest.values()
+    ]
+    result = score_topics(
+        points,
+        now,
+        ScoringConfig(
+            half_life_days=settings.signals_decay_half_life_days,
+            min_sources=settings.signals_trending_min_sources,
+            min_percentile=settings.signals_trending_min_percentile,
+            top_n=settings.signals_trending_top_n,
+            min_sample=settings.signals_percentile_min_sample,
+        ),
+    )
+    topics = result["topics"]
+    if trending_only:
+        topics = [t for t in topics if t["trending"]]
+    return TrendingOut(
+        window_days=window_days,
+        generated_at=now,
+        sources_scored=result["sources_scored"],
+        sources_skipped=result["sources_skipped"],
+        data=topics[:limit],
+    )
 
 
 @router.post("/collect")
