@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     signals_github_enabled: bool = True
     signals_stackoverflow_enabled: bool = True
     signals_reddit_enabled: bool = False
+    # GitHub source = rising repos: created and pushed within these windows, in
+    # days (0 turns a filter off; both 0 gives the all-time most-starred).
+    signals_github_created_within_days: int = Field(365, ge=0)
+    signals_github_pushed_within_days: int = Field(30, ge=0)
     # No credentials needed, so they run by default.
     signals_hackernews_enabled: bool = True
     signals_devto_enabled: bool = True

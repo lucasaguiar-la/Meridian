@@ -43,9 +43,12 @@ def test_github_source_maps_repositories_to_trend_signals():
             }
         ]
     }
-    [signal] = GitHubSource(client=client).fetch_topic("python", 5)
+    source = GitHubSource(client=client, created_within_days=365, pushed_within_days=30)
+    [signal] = source.fetch_topic("python", 5)
 
-    client.search_repositories.assert_called_once_with(language="python", per_page=5)
+    client.search_repositories.assert_called_once_with(
+        language="python", per_page=5, created_within_days=365, pushed_within_days=30
+    )
     assert signal.source == "github"
     assert signal.type is SignalType.TREND
     assert signal.title == "octocat/hello — A demo"
@@ -277,3 +280,24 @@ def test_devto_maps_tags_that_differ_from_language_names():
         assert mock_get.call_args.kwargs["params"]["tag"] == "cpp"
         source.fetch_topic("c#", 5)
         assert mock_get.call_args.kwargs["params"]["tag"] == "csharp"
+
+
+def test_github_source_uses_the_configured_windows_by_default(monkeypatch):
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "signals_github_created_within_days", 90)
+    monkeypatch.setattr(settings, "signals_github_pushed_within_days", 14)
+    client = MagicMock()
+    client.search_repositories.return_value = {"items": []}
+    GitHubSource(client=client).fetch_topic("go", 3)
+    client.search_repositories.assert_called_once_with(
+        language="go", per_page=3, created_within_days=90, pushed_within_days=14
+    )
+
+
+def test_github_source_can_turn_the_filters_off():
+    client = MagicMock()
+    client.search_repositories.return_value = {"items": []}
+    GitHubSource(client=client, created_within_days=0, pushed_within_days=0).fetch_topic("go", 3)
+    kwargs = client.search_repositories.call_args.kwargs
+    assert kwargs["created_within_days"] == 0 and kwargs["pushed_within_days"] == 0

@@ -1,7 +1,7 @@
 import time
 import logging
 from typing import Optional
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import requests
 
@@ -14,6 +14,29 @@ GITHUB_API_BASE = "https://api.github.com"
 
 class RateLimitError(Exception):
     pass
+
+
+def build_search_query(
+    language: str,
+    *,
+    created_within_days: Optional[int] = None,
+    pushed_within_days: Optional[int] = None,
+    today: Optional[date] = None,
+) -> str:
+    """GitHub search query for a language, optionally limited by repo age.
+
+    `created:>` keeps repositories created in the last N days and `pushed:>`
+    those with a push in the last N days (both dates in UTC). A missing or
+    non-positive N leaves that filter out. With no filters this is the plain
+    "popular" query the main collector has always used.
+    """
+    today = today or datetime.now(timezone.utc).date()
+    query = f"language:{language} stars:>50"
+    if created_within_days and created_within_days > 0:
+        query += f" created:>{today - timedelta(days=created_within_days):%Y-%m-%d}"
+    if pushed_within_days and pushed_within_days > 0:
+        query += f" pushed:>{today - timedelta(days=pushed_within_days):%Y-%m-%d}"
+    return query
 
 
 class GitHubClient:
@@ -50,9 +73,21 @@ class GitHubClient:
         if remaining < 50:
             logger.info("GitHub rate limit low: %d requests remaining.", remaining)
 
-    def search_repositories(self, language: str, per_page: int = 100, page: int = 1) -> dict:
+    def search_repositories(
+        self,
+        language: str,
+        per_page: int = 100,
+        page: int = 1,
+        *,
+        created_within_days: Optional[int] = None,
+        pushed_within_days: Optional[int] = None,
+    ) -> dict:
         params = {
-            "q": f"language:{language} stars:>50",
+            "q": build_search_query(
+                language,
+                created_within_days=created_within_days,
+                pushed_within_days=pushed_within_days,
+            ),
             "sort": "stars",
             "order": "desc",
             "per_page": min(per_page, 100),

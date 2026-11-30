@@ -47,7 +47,7 @@ O que está planejado: filtros que ignoram repositórios já conhecidos, detecç
 O Meridian está saindo de "o que é popular" para "o que vale a pena construir". Os itens abaixo estão planejados e ainda não foram implementados:
 
 - **Sem scraping.** Plataformas sem API ficam fora do escopo, ou entram por um arquivo que você mesmo importa.
-- **Em ascensão, não famosos.** Buscas no GitHub filtradas por data de criação e de push, faixa de estrelas configurável (por exemplo, de 50 a 1.000), sem forks nem repositórios arquivados, e sem awesome-lists, tutoriais ou templates. Os repositórios mais famosos de hoje viram uma blocklist, em vez de serem a vitrine.
+- **Em ascensão, não famosos.** Os filtros de data estão prontos: a fonte GitHub de sinais busca com `created:>` e `pushed:>` em janelas configuráveis. Falta: faixa de estrelas configurável (por exemplo 50 a 1.000), sem forks nem repositórios arquivados, sem awesome-lists, tutoriais ou templates, e o top de hoje como blocklist. Enquanto a faixa de estrelas não existir, um repositório novo muito popular ainda pode aparecer.
 - **Dores.** Issues abertas ordenadas por reações, pedidos de feature, perguntas sem resposta e frases como "existe alguma ferramenta para..." ou "alternativa a...".
 - **Ideias a partir do currículo.** Você cola seu currículo, revisa o perfil extraído dele e recebe cinco ideias de projeto. Cada uma traz o problema, links para os sinais que a sustentam, um MVP, uma stack que parte do que você já sabe, o que ela mostra no portfólio, os riscos e os três primeiros passos. A saída é validada em código: o esquema precisa bater, os sinais citados precisam existir e uma checagem no GitHub precisa confirmar que há espaço para a ideia.
 - **Seus dados ficam com você.** No self-hosted, seu perfil e seu histórico ficam no seu servidor, e você usa sua própria chave de API ou um modelo local.
@@ -206,13 +206,13 @@ Cada fonte é um adaptador (`collector/signals/sources/`) que devolve sinais no 
 
 | Fonte | Tipo | O que coleta | Liga/desliga | Credenciais |
 |---|---|---|---|---|
-| `github` | tendência | repositórios mais estrelados da linguagem | `SIGNALS_GITHUB_ENABLED` | `GITHUB_TOKEN` (opcional) |
+| `github` | tendência | repositórios em ascensão da linguagem: criados e com push dentro de uma janela configurável (padrão 365 e 30 dias), os mais estrelados primeiro | `SIGNALS_GITHUB_ENABLED`, `SIGNALS_GITHUB_CREATED_WITHIN_DAYS`, `SIGNALS_GITHUB_PUSHED_WITHIN_DAYS` (0 desliga o filtro) | `GITHUB_TOKEN` (opcional) |
 | `hackernews` | tendência | histórias da semana sobre a linguagem, por pontos (API de busca do Algolia) | `SIGNALS_HACKERNEWS_ENABLED` | nenhuma |
 | `devto` | tendência | artigos da semana com a tag da linguagem, por reações (API v1) | `SIGNALS_DEVTO_ENABLED` | nenhuma |
 | `stackoverflow` | pergunta | perguntas mais votadas da semana por tag (API do Stack Exchange) | `SIGNALS_STACKOVERFLOW_ENABLED` | `STACKEXCHANGE_KEY` (opcional) |
 | `reddit` | dor | posts da semana que reclamam da linguagem (heurística por palavras-chave) | `SIGNALS_REDDIT_ENABLED` (desligado por padrão) | `REDDIT_CLIENT_ID` e `REDDIT_CLIENT_SECRET` (obrigatórias) |
 
-O dev.to não tem busca por palavra-chave, então o adaptador filtra por tag (`c++` vira `cpp`, `c#` vira `csharp`). A busca do Hacker News ignora pontuação, então os títulos são conferidos de novo localmente para `c++`, `c#` e `go` não casarem com histórias sem relação. O Stack Exchange permite 300 requisições por dia sem chave e 10.000 com uma chave gratuita; o adaptador respeita o `backoff` e avisa quando a cota está baixa.
+A fonte GitHub só olha repositórios criados e com push dentro das janelas configuradas, então traz projetos novos e ativos em vez dos mais estrelados de todos os tempos. O coletor principal (rankings, trending e relatórios por estrelas) não é afetado. O dev.to não tem busca por palavra-chave, então o adaptador filtra por tag (`c++` vira `cpp`, `c#` vira `csharp`). A busca do Hacker News ignora pontuação, então os títulos são conferidos de novo localmente para `c++`, `c#` e `go` não casarem com histórias sem relação. O Stack Exchange permite 300 requisições por dia sem chave e 10.000 com uma chave gratuita; o adaptador respeita o `backoff` e avisa quando a cota está baixa.
 
 **Execuções por fonte.** Cada fonte grava seu registro em `collector_runs` (coluna `source`: `github`, `adzuna`, `remoteok`, `signals:<nome>`). O GitHub grava uma linha por linguagem; as demais, uma por ciclo. Os status são `running`, `success`, `partial` (parte falhou), `error` e `skipped` (ligada, mas sem credenciais). Ao subir, o collector marca como `error` as execuções que ficaram presas em `running`. `GET /collector/status` devolve a situação de cada fonte; `next_run_estimate` é o início da última execução mais o intervalo, e `overdue` indica que ela deveria ter rodado de novo (a API e o collector são processos separados, então é uma estimativa).
 
@@ -267,7 +267,7 @@ meridian/
 ## Roadmap
 
 - **Fase 1 (concluída):** coletor do GitHub, API REST, frontend React, Docker, migrations, logs, relatórios semanais e mensais, radar de mercado de trabalho.
-- **Fase 2 (quase toda feita):** adaptadores de fonte, tabela `signals` com histórico, normalização de pontuação, a regra "em alta em pelo menos duas fontes" e a demanda de mercado por stack já estão prontos. Falta: filtros para repositórios do GitHub em ascensão e não famosos.
+- **Fase 2 (quase toda feita):** adaptadores de fonte, tabela `signals` com histórico, normalização de pontuação, a regra "em alta em pelo menos duas fontes" e a demanda de mercado por stack já estão prontos. Falta: a faixa de estrelas e os filtros de fork, arquivado e awesome-list para repositórios do GitHub em ascensão (os filtros de data já estão).
 - **Fase 3:** detecção de dores. IA rotulando sinais em lote durante a coleta. Extração do perfil do currículo e geração de ideias com validação. Um provedor de LLM falso para testes e um conjunto de avaliação.
 - **Fase 4:** salvar e acompanhar ideias, exportar esqueleto de README e de issues, mapa de demanda contra oferta por tema, e uma nova home construída em torno do radar da semana.
 
