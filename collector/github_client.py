@@ -1,6 +1,7 @@
+import re
 import time
 import logging
-from typing import Optional
+from typing import Optional, Sequence
 from datetime import date, datetime, timedelta, timezone
 
 import requests
@@ -16,6 +17,28 @@ class RateLimitError(Exception):
     pass
 
 
+MAX_QUERY_LENGTH = 256  # GitHub rejects longer search queries
+_TOPIC_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")  # what a repository topic can be
+
+
+def parse_repo_topics(value: "str | Sequence[str] | None") -> list[str]:
+    """Normalise GitHub topics from a comma-separated string or a list.
+
+    Lower-cased, de-duplicated and restricted to what GitHub allows in a
+    topic (letters, digits and hyphens), so a stray space or quote can't
+    change the meaning of the search query. Invalid entries are dropped.
+    """
+    if not value:
+        return []
+    items = value.split(",") if isinstance(value, str) else value
+    topics = []
+    for item in items:
+        topic = str(item).strip().lower()
+        if topic and _TOPIC_RE.match(topic) and topic not in topics:
+            topics.append(topic)
+    return topics
+
+
 def build_search_query(
     language: str,
     *,
@@ -23,6 +46,9 @@ def build_search_query(
     pushed_within_days: Optional[int] = None,
     min_stars: Optional[int] = None,
     max_stars: Optional[int] = None,
+    exclude_forks: bool = False,
+    exclude_archived: bool = False,
+    repo_topics: Sequence[str] = (),
     today: Optional[date] = None,
 ) -> str:
     """GitHub search query for a language, optionally limited by repo age and stars.
@@ -36,6 +62,10 @@ def build_search_query(
     or non-positive `max_stars` means no upper bound (`stars:>=min`). With no
     arguments at all this is the plain "popular" query the main collector has
     always used (`stars:>50`).
+
+    `exclude_forks` adds `fork:false`, `exclude_archived` adds `archived:false`
+    and each of `repo_topics` adds a `topic:` qualifier (several topics are
+    ANDed by GitHub: the repository must have all of them).
     """
     today = today or datetime.now(timezone.utc).date()
     if min_stars is None and max_stars is None:
@@ -44,10 +74,21 @@ def build_search_query(
         low = max(min_stars or 0, 0)
         stars = f"stars:{low}..{max_stars}" if max_stars and max_stars > 0 else f"stars:>={low}"
     query = f"language:{language} {stars}"
+    if exclude_forks:
+        query += " fork:false"
+    if exclude_archived:
+        query += " archived:false"
+    for topic in parse_repo_topics(repo_topics):
+        query += f" topic:{topic}"
     if created_within_days and created_within_days > 0:
         query += f" created:>{today - timedelta(days=created_within_days):%Y-%m-%d}"
     if pushed_within_days and pushed_within_days > 0:
         query += f" pushed:>{today - timedelta(days=pushed_within_days):%Y-%m-%d}"
+    if len(query) > MAX_QUERY_LENGTH:
+        raise ValueError(
+            f"GitHub search query is {len(query)} characters (max {MAX_QUERY_LENGTH}); "
+            "use fewer topics"
+        )
     return query
 
 
@@ -95,6 +136,9 @@ class GitHubClient:
         pushed_within_days: Optional[int] = None,
         min_stars: Optional[int] = None,
         max_stars: Optional[int] = None,
+        exclude_forks: bool = False,
+        exclude_archived: bool = False,
+        repo_topics: Sequence[str] = (),
     ) -> dict:
         params = {
             "q": build_search_query(
@@ -103,6 +147,9 @@ class GitHubClient:
                 pushed_within_days=pushed_within_days,
                 min_stars=min_stars,
                 max_stars=max_stars,
+                exclude_forks=exclude_forks,
+                exclude_archived=exclude_archived,
+                repo_topics=repo_topics,
             ),
             "sort": "stars",
             "order": "desc",

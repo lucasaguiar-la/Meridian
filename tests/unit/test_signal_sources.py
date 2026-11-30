@@ -45,13 +45,15 @@ def test_github_source_maps_repositories_to_trend_signals():
     }
     source = GitHubSource(
         client=client, created_within_days=365, pushed_within_days=30,
-        min_stars=50, max_stars=1000,
+        min_stars=50, max_stars=1000, exclude_forks=True, exclude_archived=True,
+        repo_topics=["cli"],
     )
     [signal] = source.fetch_topic("python", 5)
 
     client.search_repositories.assert_called_once_with(
         language="python", per_page=5, created_within_days=365, pushed_within_days=30,
-        min_stars=50, max_stars=1000,
+        min_stars=50, max_stars=1000, exclude_forks=True, exclude_archived=True,
+        repo_topics=["cli"],
     )
     assert signal.source == "github"
     assert signal.type is SignalType.TREND
@@ -293,12 +295,16 @@ def test_github_source_uses_the_configured_windows_by_default(monkeypatch):
     monkeypatch.setattr(settings, "signals_github_pushed_within_days", 14)
     monkeypatch.setattr(settings, "signals_github_min_stars", 100)
     monkeypatch.setattr(settings, "signals_github_max_stars", 5000)
+    monkeypatch.setattr(settings, "signals_github_exclude_forks", False)
+    monkeypatch.setattr(settings, "signals_github_exclude_archived", True)
+    monkeypatch.setattr(settings, "signals_github_topics", "CLI, ai ,bad topic")
     client = MagicMock()
     client.search_repositories.return_value = {"items": []}
     GitHubSource(client=client).fetch_topic("go", 3)
     client.search_repositories.assert_called_once_with(
         language="go", per_page=3, created_within_days=90, pushed_within_days=14,
-        min_stars=100, max_stars=5000,
+        min_stars=100, max_stars=5000, exclude_forks=False, exclude_archived=True,
+        repo_topics=["cli", "ai"],  # normalised; the invalid one is dropped
     )
 
 

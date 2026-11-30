@@ -1,6 +1,6 @@
-from typing import Optional
+from typing import Optional, Sequence
 
-from collector.github_client import GitHubClient
+from collector.github_client import GitHubClient, parse_repo_topics
 from collector.signals.base import Signal, SignalSource, SignalType, from_iso
 from config.settings import settings
 
@@ -12,7 +12,9 @@ class GitHubSource(SignalSource):
     and pushed within `pushed_within_days` (0 turns a filter off) and with
     between `min_stars` and `max_stars` stars (max 0 = no upper bound). The star
     range defines "famous": above `max_stars` a repository is left out, so the
-    most-starred ones among the new, active and still unknown come up.
+    most-starred ones among the new, active and still unknown come up. Forks and
+    archived repositories are left out, and `repo_topics` (GitHub `topic:`
+    qualifiers, all required) narrows the search further when set.
     """
 
     name = "github"
@@ -25,6 +27,9 @@ class GitHubSource(SignalSource):
         pushed_within_days: Optional[int] = None,
         min_stars: Optional[int] = None,
         max_stars: Optional[int] = None,
+        exclude_forks: Optional[bool] = None,
+        exclude_archived: Optional[bool] = None,
+        repo_topics: Optional[Sequence[str]] = None,
     ) -> None:
         self._client = client
         self._created_within_days = (
@@ -39,6 +44,17 @@ class GitHubSource(SignalSource):
         )
         self._min_stars = settings.signals_github_min_stars if min_stars is None else min_stars
         self._max_stars = settings.signals_github_max_stars if max_stars is None else max_stars
+        self._exclude_forks = (
+            settings.signals_github_exclude_forks if exclude_forks is None else exclude_forks
+        )
+        self._exclude_archived = (
+            settings.signals_github_exclude_archived
+            if exclude_archived is None
+            else exclude_archived
+        )
+        self._repo_topics = parse_repo_topics(
+            settings.signals_github_topics if repo_topics is None else repo_topics
+        )
 
     def fetch_topic(self, topic: str, limit: int) -> list[Signal]:
         if self._client is None:
@@ -50,6 +66,9 @@ class GitHubSource(SignalSource):
             pushed_within_days=self._pushed_within_days,
             min_stars=self._min_stars,
             max_stars=self._max_stars,
+            exclude_forks=self._exclude_forks,
+            exclude_archived=self._exclude_archived,
+            repo_topics=self._repo_topics,
         )
 
         signals = []

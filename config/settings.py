@@ -77,6 +77,12 @@ class Settings(BaseSettings):
     # repositories above the maximum are left out (0 = no upper bound).
     signals_github_min_stars: int = Field(50, ge=0)
     signals_github_max_stars: int = Field(1000, ge=0)
+    # Forks and archived repos are noise when hunting for new projects.
+    signals_github_exclude_forks: bool = True
+    signals_github_exclude_archived: bool = True
+    # Optional GitHub `topic:` filters (comma-separated, plain str like `languages`);
+    # a repository must have all of them. Empty = no topic filter.
+    signals_github_topics: str = ""
     # No credentials needed, so they run by default.
     signals_hackernews_enabled: bool = True
     signals_devto_enabled: bool = True
