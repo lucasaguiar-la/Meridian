@@ -5,7 +5,12 @@ import pytest
 from pydantic import ValidationError
 
 from collector import pipeline
-from collector.github_client import GitHubClient, build_search_query, parse_repo_topics
+from collector.github_client import (
+    GitHubClient,
+    RateLimitError,
+    build_search_query,
+    parse_repo_topics,
+)
 from config.settings import Settings
 
 TODAY = date(2026, 11, 30)
@@ -53,6 +58,35 @@ def test_query_longer_than_githubs_limit_is_refused():
     topics = [f"topic-number-{i:02d}" for i in range(20)]
     with pytest.raises(ValueError, match="fewer topics"):
         build_search_query("python", repo_topics=topics, today=TODAY)
+
+
+def test_junk_exclusion_adds_template_and_mirror_qualifiers():
+    query = build_search_query("python", exclude_junk=True, today=TODAY)
+    assert query == "language:python stars:>50 template:false mirror:false"
+
+
+def test_the_longest_realistic_query_still_fits_githubs_limit():
+    query = build_search_query(
+        "typescript", created_within_days=365, pushed_within_days=30,
+        min_stars=50, max_stars=100000, exclude_forks=True, exclude_archived=True,
+        exclude_junk=True, repo_topics=["machine-learning", "cli"], today=TODAY,
+    )
+    assert len(query) <= 256
+
+
+def test_readme_size_is_read_from_the_readme_endpoint_without_sleeping():
+    client = GitHubClient(token="t")
+    ok, missing, limited = MagicMock(), MagicMock(), MagicMock()
+    ok.status_code, ok.json.return_value = 200, {"size": 1234}
+    missing.status_code = 404
+    limited.status_code, limited.headers = 403, {"X-RateLimit-Remaining": "0"}
+    with patch.object(client._session, "get", side_effect=[ok, missing, limited]) as mock_get:
+        assert client.get_readme_size("a/b") == 1234
+        assert client.get_readme_size("a/none") == 0
+        with patch("time.sleep") as sleep, pytest.raises(RateLimitError):
+            client.get_readme_size("a/limited")
+        sleep.assert_not_called()
+    assert mock_get.call_args_list[0].args[0].endswith("/repos/a/b/readme")
 
 
 def test_created_and_pushed_windows_become_date_filters():
@@ -117,7 +151,7 @@ def test_main_collector_still_asks_for_the_popular_query():
     kwargs = client.search_repositories.call_args.kwargs
     for key in (
         "created_within_days", "pushed_within_days", "min_stars", "max_stars",
-        "exclude_forks", "exclude_archived", "repo_topics",
+        "exclude_forks", "exclude_archived", "repo_topics", "exclude_junk",
     ):
         assert key not in kwargs
 
@@ -148,3 +182,15 @@ def test_fork_archived_and_topic_defaults():
     assert settings.signals_github_exclude_forks is True
     assert settings.signals_github_exclude_archived is True
     assert settings.signals_github_topics == ""
+
+
+def test_cleaning_defaults():
+    settings = Settings()
+    assert settings.signals_github_exclude_junk is True
+    assert settings.signals_github_require_license is True
+    assert settings.signals_github_min_readme_bytes == 500
+    assert settings.signals_github_blocklist_top_n == 100
+    assert settings.signals_github_junk_words == ""
+    for field in ("signals_github_min_readme_bytes", "signals_github_blocklist_top_n"):
+        with pytest.raises(ValidationError):
+            Settings(**{field: -1})

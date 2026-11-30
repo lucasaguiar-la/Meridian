@@ -49,6 +49,7 @@ def build_search_query(
     exclude_forks: bool = False,
     exclude_archived: bool = False,
     repo_topics: Sequence[str] = (),
+    exclude_junk: bool = False,
     today: Optional[date] = None,
 ) -> str:
     """GitHub search query for a language, optionally limited by repo age and stars.
@@ -65,7 +66,10 @@ def build_search_query(
 
     `exclude_forks` adds `fork:false`, `exclude_archived` adds `archived:false`
     and each of `repo_topics` adds a `topic:` qualifier (several topics are
-    ANDed by GitHub: the repository must have all of them).
+    ANDed by GitHub: the repository must have all of them). `exclude_junk` adds
+    `template:false mirror:false`; the rest of the junk rules (awesome-lists,
+    courses, dotfiles...) can't be expressed as qualifiers within the 256
+    character limit and are applied to the results instead.
     """
     today = today or datetime.now(timezone.utc).date()
     if min_stars is None and max_stars is None:
@@ -78,6 +82,8 @@ def build_search_query(
         query += " fork:false"
     if exclude_archived:
         query += " archived:false"
+    if exclude_junk:
+        query += " template:false mirror:false"
     for topic in parse_repo_topics(repo_topics):
         query += f" topic:{topic}"
     if created_within_days and created_within_days > 0:
@@ -139,6 +145,7 @@ class GitHubClient:
         exclude_forks: bool = False,
         exclude_archived: bool = False,
         repo_topics: Sequence[str] = (),
+        exclude_junk: bool = False,
     ) -> dict:
         params = {
             "q": build_search_query(
@@ -150,6 +157,7 @@ class GitHubClient:
                 exclude_forks=exclude_forks,
                 exclude_archived=exclude_archived,
                 repo_topics=repo_topics,
+                exclude_junk=exclude_junk,
             ),
             "sort": "stars",
             "order": "desc",
@@ -157,6 +165,23 @@ class GitHubClient:
             "page": page,
         }
         return self._get("/search/repositories", params=params)
+
+    def get_readme_size(self, full_name: str) -> int:
+        """Size in bytes of a repository's README, 0 when it has none.
+
+        Search results don't say anything about the README, so this costs one
+        call. It never sleeps on the rate limit (unlike `_get`): it raises
+        `RateLimitError` instead and lets the caller decide.
+        """
+        response = self._session.get(
+            f"{GITHUB_API_BASE}/repos/{full_name}/readme", timeout=30
+        )
+        if response.status_code == 404:
+            return 0
+        if response.status_code in (403, 429) and response.headers.get("X-RateLimit-Remaining") == "0":
+            raise RateLimitError("Rate limit reached while checking a README.")
+        response.raise_for_status()
+        return int(response.json().get("size") or 0)
 
     def get_repository(self, owner: str, repo: str) -> dict:
         return self._get(f"/repos/{owner}/{repo}")

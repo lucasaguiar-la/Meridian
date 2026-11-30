@@ -85,6 +85,17 @@ class Settings(BaseSettings):
     # many repositories have no topics at all, so each extra topic can shrink the
     # results a lot (an empty search is logged as a warning). Empty = no topic filter.
     signals_github_topics: str = ""
+    # Cleaning of the results. Junk = awesome-lists, courses/tutorials, dotfiles,
+    # mirrors and templates (name/topic heuristics); JUNK_WORDS adds your own words
+    # (comma-separated, matched against repository names and topics).
+    signals_github_exclude_junk: bool = True
+    signals_github_junk_words: str = ""
+    signals_github_require_license: bool = True
+    # Minimal README size in bytes (0 = don't check; each check is one API call).
+    signals_github_min_readme_bytes: int = Field(500, ge=0)
+    # Repositories in the stored top-N by stars of the language (what the main
+    # collector shows as the front page) are blocklisted. 0 = no blocklist.
+    signals_github_blocklist_top_n: int = Field(100, ge=0)
     # No credentials needed, so they run by default.
     signals_hackernews_enabled: bool = True
     signals_devto_enabled: bool = True

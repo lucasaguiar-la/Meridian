@@ -40,20 +40,21 @@ def test_github_source_maps_repositories_to_trend_signals():
                 "topics": ["cli", "python"],
                 "stargazers_count": 1234,
                 "pushed_at": "2026-11-20T10:00:00Z",
+                "license": {"key": "mit"},
             }
         ]
     }
     source = GitHubSource(
         client=client, created_within_days=365, pushed_within_days=30,
         min_stars=50, max_stars=1000, exclude_forks=True, exclude_archived=True,
-        repo_topics=["cli"],
+        repo_topics=["cli"], exclude_junk=True, min_readme_bytes=0, blocklist_top_n=0,
     )
     [signal] = source.fetch_topic("python", 5)
 
     client.search_repositories.assert_called_once_with(
-        language="python", per_page=5, created_within_days=365, pushed_within_days=30,
+        language="python", per_page=25, created_within_days=365, pushed_within_days=30,
         min_stars=50, max_stars=1000, exclude_forks=True, exclude_archived=True,
-        repo_topics=["cli"],
+        repo_topics=["cli"], exclude_junk=True,
     )
     assert signal.source == "github"
     assert signal.type is SignalType.TREND
@@ -302,9 +303,10 @@ def test_github_source_uses_the_configured_windows_by_default(monkeypatch):
     client.search_repositories.return_value = {"items": []}
     GitHubSource(client=client).fetch_topic("go", 3)
     client.search_repositories.assert_called_once_with(
-        language="go", per_page=3, created_within_days=90, pushed_within_days=14,
+        language="go", per_page=15, created_within_days=90, pushed_within_days=14,
         min_stars=100, max_stars=5000, exclude_forks=False, exclude_archived=True,
         repo_topics=["cli", "ai"],  # normalised; the invalid one is dropped
+        exclude_junk=True,
     )
 
 
@@ -354,9 +356,12 @@ def test_non_empty_github_search_does_not_warn(caplog):
         "items": [{
             "full_name": "a/b", "description": "", "html_url": "https://github.com/a/b",
             "topics": [], "stargazers_count": 60, "pushed_at": "2026-11-20T10:00:00Z",
+            "license": {"key": "mit"}, "name": "b",
         }]
     }
-    source = GitHubSource(client=client, repo_topics=["cli"])
+    source = GitHubSource(
+        client=client, repo_topics=["cli"], min_readme_bytes=0, blocklist_top_n=0
+    )
     with caplog.at_level("WARNING", logger="meridian.signals"):
         assert len(source.fetch_topic("python", 5)) == 1
     assert not [r for r in caplog.records if r.levelname == "WARNING"]
