@@ -13,6 +13,9 @@ from typing import ClassVar, Sequence
 
 logger = logging.getLogger("meridian.signals")
 
+# Sent to APIs that ask clients to identify themselves.
+USER_AGENT = "Meridian (https://github.com/lucasaguiar-la/Meridian)"
+
 
 class SourceError(Exception):
     """A source failed for every topic it was asked about."""

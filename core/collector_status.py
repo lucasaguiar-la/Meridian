@@ -14,6 +14,8 @@ SOURCES = [
     ("remoteok", "market_collect_interval_hours"),
     ("signals:github", "signals_collect_interval_hours"),
     ("signals:stackoverflow", "signals_collect_interval_hours"),
+    ("signals:hackernews", "signals_collect_interval_hours"),
+    ("signals:devto", "signals_collect_interval_hours"),
     ("signals:reddit", "signals_collect_interval_hours"),
 ]
 

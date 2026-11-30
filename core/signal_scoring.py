@@ -177,3 +177,27 @@ def score_topics(
         )
     ranked.sort(key=lambda t: (-t["score"], t["topic"]))
     return {"sources_scored": scored, "sources_skipped": skipped, "topics": ranked}
+
+
+def blend_demand(
+    topics: list[dict], demand_by_topic: dict[str, Optional[float]], weight: float
+) -> list[dict]:
+    """Mix market demand into each topic's score and re-rank.
+
+    `score = (1 - weight) * signal_score + weight * demand_score`. A topic
+    without a demand score keeps its signal score untouched (missing data is
+    not penalised), and `trending` is never changed: demand only reorders.
+    """
+    blended = []
+    for topic in topics:
+        demand = demand_by_topic.get(topic["topic"])
+        signal_score = topic["score"]
+        if demand is None or weight <= 0:
+            score = signal_score
+        else:
+            score = round((1 - weight) * signal_score + weight * demand, 4)
+        blended.append(
+            {**topic, "signal_score": signal_score, "demand_score": demand, "score": score}
+        )
+    blended.sort(key=lambda t: (-t["score"], t["topic"]))
+    return blended

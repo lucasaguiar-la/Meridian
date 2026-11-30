@@ -4,7 +4,14 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from collector.signals.base import Signal, SignalSource, SignalType, SourceError
-from collector.signals.sources import GitHubSource, RedditSource, StackOverflowSource
+from collector.signals.sources import (
+    DevToSource,
+    GitHubSource,
+    HackerNewsSource,
+    RedditSource,
+    StackOverflowSource,
+)
+from collector.signals.sources.hackernews import title_matches
 
 
 def _response(payload):
@@ -163,3 +170,110 @@ def test_fetch_isolates_failures_per_topic():
 def test_fetch_raises_only_when_every_topic_fails():
     with pytest.raises(SourceError):
         _FlakySource({"python", "go"}).fetch(["python", "go"], 5)
+
+
+def test_stackoverflow_backoff_fails_the_topic_and_is_isolated():
+    source = StackOverflowSource(api_key="", window_days=1)
+    with patch.object(
+        source._session, "get", return_value=_response({"items": [], "backoff": 10})
+    ):
+        with pytest.raises(RuntimeError, match="back off"):
+            source.fetch_topic("python", 5)
+        with pytest.raises(SourceError):  # every topic failed -> source-level error
+            source.fetch(["python"], 5)
+
+
+# --- Hacker News ---------------------------------------------------------------
+
+def test_hackernews_maps_stories_to_trend_signals_with_discussion_url():
+    source = HackerNewsSource(window_days=7)
+    payload = {
+        "hits": [
+            {"objectID": "111", "title": "Show HN: A Rust web framework", "points": 250,
+             "url": "https://example.com/a", "created_at_i": 1763640000},
+            {"objectID": "222", "title": "Ask HN: Is Rust worth learning?", "points": None,
+             "url": None, "created_at_i": 1763640100},
+            {"objectID": "333", "title": "Trust in distributed systems", "points": 99,
+             "url": "https://example.com/c", "created_at_i": 1763640200},
+        ]
+    }
+    with patch.object(source._session, "get", return_value=_response(payload)) as mock_get:
+        signals = source.fetch_topic("rust", 10)
+
+    params = mock_get.call_args.kwargs["params"]
+    assert params["query"] == "rust" and params["tags"] == "story"
+    assert params["restrictSearchableAttributes"] == "title"
+    assert params["numericFilters"].startswith("created_at_i>")
+    assert [s.url for s in signals] == [
+        "https://news.ycombinator.com/item?id=111",
+        "https://news.ycombinator.com/item?id=222",  # no external url: still has a page
+    ]  # "Trust" is not "rust"
+    first = signals[0]
+    assert first.source == "hackernews" and first.type is SignalType.TREND
+    assert first.metric == 250 and first.metric_label == "points" and first.topic == "rust"
+    assert first.published_at == datetime.fromtimestamp(1763640000, tz=timezone.utc)
+    assert signals[1].metric == 0  # null points
+
+
+def test_hackernews_respects_the_limit():
+    source = HackerNewsSource(window_days=7)
+    hits = [
+        {"objectID": str(i), "title": f"Python tip {i}", "points": i, "created_at_i": 1763640000}
+        for i in range(10)
+    ]
+    with patch.object(source._session, "get", return_value=_response({"hits": hits})):
+        assert len(source.fetch_topic("python", 3)) == 3
+
+
+def test_hackernews_title_matching_handles_ambiguous_languages():
+    assert title_matches("Why I moved to C++ for games", "c++")
+    assert not title_matches("The C programming language at 50", "c++")
+    assert title_matches("Migrating to C# 13", "c#")
+    assert title_matches("Go 1.23 released", "go")
+    assert title_matches("Building a CLI in golang", "go")
+    assert not title_matches("Let's go to the market", "go")
+    assert not title_matches("Javascript fatigue", "java")
+    assert title_matches("Java 23 is out", "java")
+
+
+def test_hackernews_uses_keyword_override_for_go():
+    source = HackerNewsSource(window_days=1)
+    with patch.object(source._session, "get", return_value=_response({"hits": []})) as mock_get:
+        source.fetch_topic("go", 5)
+    assert mock_get.call_args.kwargs["params"]["query"] == "golang"
+
+
+# --- dev.to ---------------------------------------------------------------------
+
+def test_devto_maps_articles_filtering_by_tag_with_v1_header():
+    source = DevToSource(window_days=7)
+    payload = [
+        {"title": "Python tricks", "url": "https://dev.to/a/python-tricks",
+         "tag_list": ["python", "tutorial"], "public_reactions_count": 120,
+         "published_timestamp": "2026-11-20T10:00:00Z"},
+        {"title": "More Python", "url": "https://dev.to/b/more-python",
+         "tags": "python, beginners", "public_reactions_count": None,
+         "published_timestamp": "2026-11-21T10:00:00Z"},
+    ]
+    with patch.object(source._session, "get", return_value=_response(payload)) as mock_get:
+        signals = source.fetch_topic("python", 10)
+
+    assert source._session.headers["Accept"] == "application/vnd.forem.api-v1+json"
+    params = mock_get.call_args.kwargs["params"]
+    assert params["tag"] == "python" and params["top"] == 7 and params["per_page"] == 10
+    first, second = signals
+    assert first.source == "devto" and first.type is SignalType.TREND
+    assert first.tags == ("python", "tutorial")
+    assert first.metric == 120 and first.metric_label == "reactions"
+    assert first.published_at == datetime(2026, 11, 20, 10, 0, tzinfo=timezone.utc)
+    assert second.tags == ("python", "beginners")  # comma string accepted
+    assert second.metric == 0
+
+
+def test_devto_maps_tags_that_differ_from_language_names():
+    source = DevToSource(window_days=7)
+    with patch.object(source._session, "get", return_value=_response([])) as mock_get:
+        source.fetch_topic("c++", 5)
+        assert mock_get.call_args.kwargs["params"]["tag"] == "cpp"
+        source.fetch_topic("c#", 5)
+        assert mock_get.call_args.kwargs["params"]["tag"] == "csharp"

@@ -77,7 +77,9 @@ class TrendingSourceOut(BaseModel):
 
 class TrendingTopicOut(BaseModel):
     topic: str
-    score: float
+    score: float  # final: signal_score mixed with demand_score by `demand_weight`
+    signal_score: float
+    demand_score: Optional[float] = None
     trending: bool
     source_count: int  # sources that corroborate the topic
     sources: list[TrendingSourceOut]
@@ -93,6 +95,7 @@ class TrendingSkippedSourceOut(BaseModel):
 class TrendingOut(BaseModel):
     window_days: int
     generated_at: datetime
+    demand_weight: float
     sources_scored: list[str]
     sources_skipped: list[TrendingSkippedSourceOut]
     data: list[TrendingTopicOut]

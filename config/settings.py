@@ -1,6 +1,6 @@
 from typing import Optional
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -45,6 +45,13 @@ class Settings(BaseSettings):
     adzuna_app_key: str = ""
     adzuna_country: str = "br"
     market_collect_interval_hours: int = 24
+    # Demand score per stack (percentile of open postings among stacks, per source).
+    # RemoteOK only sees ~100 postings, so it weighs less and needs a minimum sample.
+    market_weight_adzuna: float = 1.0
+    market_weight_remoteok: float = 0.4
+    market_min_stacks: int = 5  # a source needs this many stacks for percentiles to mean anything
+    market_min_total_postings: int = 30  # ...and this many postings in total
+    market_min_stack_postings: int = 3  # small-sample sources: ignore stacks below this
 
     # Signals (source adapters: github=trend, stackoverflow=question, reddit=pain).
     # Each source has its own on/off flag. Reddit stays off by default because it
@@ -52,6 +59,9 @@ class Settings(BaseSettings):
     signals_github_enabled: bool = True
     signals_stackoverflow_enabled: bool = True
     signals_reddit_enabled: bool = False
+    # No credentials needed, so they run by default.
+    signals_hackernews_enabled: bool = True
+    signals_devto_enabled: bool = True
     signals_collect_interval_hours: int = 6
     signals_per_topic: int = 20
     # Trending score: percentile inside each source/window, decayed by signal age.
@@ -60,7 +70,12 @@ class Settings(BaseSettings):
     signals_trending_min_percentile: float = 50.0
     signals_trending_top_n: int = 5
     signals_percentile_min_sample: int = 5
+    # Share of the market demand score in a topic's final score. Demand favours
+    # already-popular stacks, so it stays low and capped; it never decides "trending".
+    signals_demand_weight: float = Field(0.15, ge=0.0, le=0.5)
     stackoverflow_window_days: int = 7
+    hackernews_window_days: int = 7
+    devto_window_days: int = 7
     stackexchange_key: str = ""  # optional, raises the Stack Exchange API quota
     reddit_client_id: str = ""
     reddit_client_secret: str = ""

@@ -7,11 +7,19 @@ SOURCES and add the matching `signals_<name>_enabled` flag to the settings.
 from config.settings import settings
 
 from collector.signals.base import SignalSource
-from collector.signals.sources import GitHubSource, RedditSource, StackOverflowSource
+from collector.signals.sources import (
+    DevToSource,
+    GitHubSource,
+    HackerNewsSource,
+    RedditSource,
+    StackOverflowSource,
+)
 
 SOURCES: dict[str, type[SignalSource]] = {
     GitHubSource.name: GitHubSource,
     StackOverflowSource.name: StackOverflowSource,
+    HackerNewsSource.name: HackerNewsSource,
+    DevToSource.name: DevToSource,
     RedditSource.name: RedditSource,
 }
 

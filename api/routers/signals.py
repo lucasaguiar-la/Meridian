@@ -20,7 +20,9 @@ from collector.signals.pipeline import collect_signals
 from collector.signals.registry import list_sources
 from config.settings import settings
 from core.signal_growth import week_start, weekly_growth
-from core.signal_scoring import ScoringConfig, SignalPoint, score_topics
+from core.market_demand import compute_demand, market_config_from_settings
+from core.signal_scoring import ScoringConfig, SignalPoint, blend_demand, score_topics
+from db.market_queries import latest_readings
 from db.models import SignalRecord, SignalSnapshot
 
 router = APIRouter(prefix="/signals", tags=["signals"])
@@ -129,7 +131,8 @@ def trending_topics(
 
     Each metric becomes a percentile inside its own source and window, decays
     with the signal's age, and a topic is `trending` only when at least
-    `SIGNALS_TRENDING_MIN_SOURCES` independent sources back it.
+    `SIGNALS_TRENDING_MIN_SOURCES` independent sources back it. The final
+    `score` mixes in the stack's job-market demand with a small weight.
     """
     now = datetime.now(timezone.utc)
     since = now.date() - timedelta(days=window_days - 1)
@@ -185,12 +188,19 @@ def trending_topics(
             min_sample=settings.signals_percentile_min_sample,
         ),
     )
-    topics = result["topics"]
+    # Stacks are the topics. Demand only reorders: it never makes a topic trending.
+    demand = compute_demand(latest_readings(db), market_config_from_settings(settings))["stacks"]
+    topics = blend_demand(
+        result["topics"],
+        {lang: info["demand_score"] for lang, info in demand.items()},
+        settings.signals_demand_weight,
+    )
     if trending_only:
         topics = [t for t in topics if t["trending"]]
     return TrendingOut(
         window_days=window_days,
         generated_at=now,
+        demand_weight=settings.signals_demand_weight,
         sources_scored=result["sources_scored"],
         sources_skipped=result["sources_skipped"],
         data=topics[:limit],

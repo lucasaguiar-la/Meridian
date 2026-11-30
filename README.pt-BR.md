@@ -11,9 +11,9 @@ Um radar de tendências e dores do ecossistema dev. O Meridian coleta dados do G
 
 ## Status
 
-O que funciona hoje: um coletor do GitHub que guarda snapshots diários de métricas, rankings e trending por linguagem, relatórios semanais e mensais, um radar de mercado de trabalho, uma API REST e uma interface web.
+O que funciona hoje: um coletor do GitHub que guarda snapshots diários de métricas, rankings e trending por linguagem, relatórios semanais e mensais, um radar de mercado de trabalho com nota de demanda por stack, sinais de várias fontes (GitHub, Hacker News, dev.to, Stack Overflow e, opcionalmente, Reddit) com um ranking de temas em alta entre fontes, uma API REST e uma interface web.
 
-O que está planejado: mais fontes (Hacker News, dev.to, Stack Exchange), filtros que ignoram repositórios já conhecidos, detecção de dores e ideias de projeto geradas a partir do seu currículo. Veja [Para onde vai](#para-onde-vai).
+O que está planejado: filtros que ignoram repositórios já conhecidos, detecção de dores e ideias de projeto geradas a partir do seu currículo. Veja [Para onde vai](#para-onde-vai).
 
 ## Stack
 
@@ -36,6 +36,9 @@ O que está planejado: mais fontes (Hacker News, dev.to, Stack Exchange), filtro
 - Página do repositório com gráfico do histórico de estrelas.
 - Relatórios semanais e mensais por linguagem, que também podem ser gerados sob demanda pela interface.
 - Radar de mercado de trabalho por linguagem, com Adzuna e RemoteOK, para comparar o que é popular no GitHub com o que as empresas estão contratando.
+- Sinais do GitHub, Hacker News, dev.to e Stack Overflow (e Reddit, desligado por padrão), num formato comum, cada fonte com liga/desliga e com histórico para medir o crescimento semanal.
+- Temas em alta: as notas são percentis dentro de cada fonte e janela, sinais antigos perdem peso, e um tema só conta como em alta se pelo menos duas fontes independentes o corroboram.
+- Nota de demanda por stack a partir das vagas, normalizada entre Adzuna e RemoteOK e misturada ao ranking de temas com um peso pequeno e limitado.
 - API REST com Swagger UI.
 - Logs em JSON, health checks e registro de cada execução do collector.
 
@@ -43,9 +46,7 @@ O que está planejado: mais fontes (Hacker News, dev.to, Stack Exchange), filtro
 
 O Meridian está saindo de "o que é popular" para "o que vale a pena construir". Os itens abaixo estão planejados e ainda não foram implementados:
 
-- **Várias fontes, um formato.** Cada fonte ganha um adaptador que devolve sinais num formato comum (fonte, tipo, título, URL, tags, métrica bruta, data). GitHub, Hacker News, dev.to e Stack Exchange vêm primeiro, todos pelas APIs oficiais. Cada fonte pode ser ligada ou desligada. O Reddit é opcional e fica desligado por padrão, porque a API exige aprovação.
 - **Sem scraping.** Plataformas sem API ficam fora do escopo, ou entram por um arquivo que você mesmo importa.
-- **Tendências confiáveis.** As pontuações são normalizadas dentro de cada fonte e janela de tempo, já que pontos do Hacker News, reações do GitHub e votos do Stack Overflow não são comparáveis. Um tema só conta como em alta se aparecer em pelo menos duas fontes independentes, e sinais antigos perdem peso.
 - **Em ascensão, não famosos.** Buscas no GitHub filtradas por data de criação e de push, faixa de estrelas configurável (por exemplo, de 50 a 1.000), sem forks nem repositórios arquivados, e sem awesome-lists, tutoriais ou templates. Os repositórios mais famosos de hoje viram uma blocklist, em vez de serem a vitrine.
 - **Dores.** Issues abertas ordenadas por reações, pedidos de feature, perguntas sem resposta e frases como "existe alguma ferramenta para..." ou "alternativa a...".
 - **Ideias a partir do currículo.** Você cola seu currículo, revisa o perfil extraído dele e recebe cinco ideias de projeto. Cada uma traz o problema, links para os sinais que a sustentam, um MVP, uma stack que parte do que você já sabe, o que ela mostra no portfólio, os riscos e os três primeiros passos. A saída é validada em código: o esquema precisa bater, os sinais citados precisam existir e uma checagem no GitHub precisa confirmar que há espaço para a ideia.
@@ -177,10 +178,11 @@ npm run preview   # servir o build localmente
 | Método | Rota | Descrição |
 |---|---|---|
 | GET | `/health` | Status da API e conexão com o banco |
-| GET | `/collector/status` | Última execução do collector |
-| GET | `/languages` | Linguagens coletadas, com contagem de repositórios e de vagas abertas |
+| GET | `/collector/status` | Estado do collector: `last_run` (última execução do GitHub) e `sources`, uma entrada por fonte com última execução, último sucesso, próxima execução estimada e `overdue` |
+| GET | `/languages` | Linguagens coletadas, com contagem de repositórios, de vagas abertas (soma crua entre fontes) e `demand_score` |
 | GET | `/languages/{lang}/ranking` | Top repositórios de uma linguagem (`metric`: stars, engagement, growth) |
 | GET | `/languages/{lang}/market` | Vagas abertas por linguagem (o Adzuna exige `ADZUNA_APP_ID` e `ADZUNA_APP_KEY`; o RemoteOK não exige nada) |
+| GET | `/market/demand` | Demanda de vagas por stack, normalizada para o Adzuna e o RemoteOK ficarem comparáveis |
 | GET | `/repositories/{id}` | Um repositório com o último snapshot de métricas |
 | GET | `/repositories/{id}/history` | Histórico de snapshots (`days`: 1 a 365) |
 | GET | `/repositories/search/` | Busca por nome ou descrição |
@@ -188,8 +190,48 @@ npm run preview   # servir o build localmente
 | GET | `/reports/weekly` | Relatório semanal por linguagem |
 | GET | `/reports/monthly` | Relatório mensal por linguagem |
 | POST | `/reports/generate` | Gera um relatório sob demanda |
+| GET | `/signals` | Sinais coletados (`source`, `type`: trend/pain/question, `tag`, `limit`, `offset`) |
+| GET | `/signals/sources` | Fontes de sinais com estado (`enabled`, `configured`) |
+| GET | `/signals/growth` | Crescimento semanal de um tema (`topic`, `weeks`, `source`, `type`), uma série por fonte |
+| GET | `/signals/trending` | Temas ranqueados entre fontes (`window_days`, `limit`, `trending_only`, `type`), com `trending` e detalhe por fonte |
+| POST | `/signals/collect` | Roda agora as fontes ligadas e devolve o resultado por fonte |
 
 A documentação interativa completa fica em `http://localhost:8010/docs` (Docker) ou `http://localhost:8000/docs` (local).
+
+---
+
+## Sinais (fontes)
+
+Cada fonte é um adaptador (`collector/signals/sources/`) que devolve sinais no mesmo formato: fonte, tipo, título, URL, tags, métrica bruta e data. O contrato está em `collector/signals/base.py` (`SignalSource.fetch_topic`), e os temas de busca são as linguagens de `LANGUAGES`. Cada fonte tem o seu liga/desliga.
+
+| Fonte | Tipo | O que coleta | Liga/desliga | Credenciais |
+|---|---|---|---|---|
+| `github` | tendência | repositórios mais estrelados da linguagem | `SIGNALS_GITHUB_ENABLED` | `GITHUB_TOKEN` (opcional) |
+| `hackernews` | tendência | histórias da semana sobre a linguagem, por pontos (API de busca do Algolia) | `SIGNALS_HACKERNEWS_ENABLED` | nenhuma |
+| `devto` | tendência | artigos da semana com a tag da linguagem, por reações (API v1) | `SIGNALS_DEVTO_ENABLED` | nenhuma |
+| `stackoverflow` | pergunta | perguntas mais votadas da semana por tag (API do Stack Exchange) | `SIGNALS_STACKOVERFLOW_ENABLED` | `STACKEXCHANGE_KEY` (opcional) |
+| `reddit` | dor | posts da semana que reclamam da linguagem (heurística por palavras-chave) | `SIGNALS_REDDIT_ENABLED` (desligado por padrão) | `REDDIT_CLIENT_ID` e `REDDIT_CLIENT_SECRET` (obrigatórias) |
+
+O dev.to não tem busca por palavra-chave, então o adaptador filtra por tag (`c++` vira `cpp`, `c#` vira `csharp`). A busca do Hacker News ignora pontuação, então os títulos são conferidos de novo localmente para `c++`, `c#` e `go` não casarem com histórias sem relação. O Stack Exchange permite 300 requisições por dia sem chave e 10.000 com uma chave gratuita; o adaptador respeita o `backoff` e avisa quando a cota está baixa.
+
+**Execuções por fonte.** Cada fonte grava seu registro em `collector_runs` (coluna `source`: `github`, `adzuna`, `remoteok`, `signals:<nome>`). O GitHub grava uma linha por linguagem; as demais, uma por ciclo. Os status são `running`, `success`, `partial` (parte falhou), `error` e `skipped` (ligada, mas sem credenciais). Ao subir, o collector marca como `error` as execuções que ficaram presas em `running`. `GET /collector/status` devolve a situação de cada fonte; `next_run_estimate` é o início da última execução mais o intervalo, e `overdue` indica que ela deveria ter rodado de novo (a API e o collector são processos separados, então é uma estimativa).
+
+**Histórico e crescimento.** A tabela `signals` guarda cada item uma vez; a cada coleta, `signal_snapshots` grava uma linha por (sinal, tema, dia) com a métrica do dia. `GET /signals/growth?topic=python&weeks=8` agrupa esses snapshots por semana ISO (segunda a domingo) e devolve, por fonte, a quantidade de sinais, a soma da métrica e a variação % contra a semana anterior. O cálculo é por fonte porque as métricas têm unidades diferentes, e a semana atual vem marcada como `partial`. Para ver variação é preciso pelo menos duas semanas de coleta.
+
+**Tema em alta.** `GET /signals/trending?window_days=7` ranqueia os temas combinando as fontes sem somar métricas cruas (estrelas, votos, pontos e upvotes têm escalas diferentes). O cálculo é feito na leitura, a partir de `signals` e `signal_snapshots`:
+
+1. cada sinal vira um percentil dentro da própria fonte e janela (último snapshot da janela, todos os temas juntos, empates pela posição média); uma fonte com menos de `SIGNALS_PERCENTILE_MIN_SAMPLE` sinais fica em `sources_skipped`;
+2. o percentil é multiplicado por um decaimento pela idade do sinal, `0,5^(idade / SIGNALS_DECAY_HALF_LIFE_DAYS)`;
+3. a nota do tema em cada fonte é a média dos `SIGNALS_TRENDING_TOP_N` melhores resultados (ausentes valem 0), então fica entre 0 e 1;
+4. a nota de sinais é a média entre todas as fontes pontuadas, o que premia quem aparece em várias.
+
+Um tema só tem `trending: true` se pelo menos `SIGNALS_TRENDING_MIN_SOURCES` (2) fontes distintas o corroboram, isto é, têm um sinal do tema no percentil `SIGNALS_TRENDING_MIN_PERCENTILE` (50) ou acima e com peso de decaimento de pelo menos 0,25. `source_count` é o número de fontes que corroboram. Os temas que não passam continuam no ranking com `trending: false` (use `trending_only=true` para filtrar). Os padrões são heurísticas e podem ser ajustados por variável de ambiente. Para o decaimento do GitHub funcionar, `published_at` (a data do último push) é atualizada a cada coleta.
+
+**Demanda de vagas.** Contagens de vagas não podem ser somadas entre fontes: o Adzuna conta todas as vagas (milhares por stack) e o RemoteOK só expõe cerca de 100. `GET /market/demand` transforma as contagens de cada fonte em um percentil entre as stacks dentro daquela fonte, então só a posição relativa importa, e depois faz uma média ponderada. Dois cuidados evitam que a amostra pequena do RemoteOK adicione ruído: ele pesa menos (`MARKET_WEIGHT_REMOTEOK=0.4` contra `MARKET_WEIGHT_ADZUNA=1.0`) e exige amostra mínima (`MARKET_MIN_STACKS`, `MARKET_MIN_TOTAL_POSTINGS` e `MARKET_MIN_STACK_POSTINGS` por stack). Uma stack sem nenhuma fonte utilizável recebe `demand_score: null`, nunca 0. A nota também aparece em `GET /languages`, e `GET /signals/trending` a mistura no `score` final de cada tema com o peso `SIGNALS_DEMAND_WEIGHT`.
+
+A demanda favorece stacks que já são populares, o que vai contra achar o que vale construir. Por isso o peso é baixo (padrão 0,15), limitado a 0,5 pelas configurações, e só reordena os temas: nunca faz um tema virar `trending`. No fluxo de ideias planejado, o perfil do usuário deve pesar mais que o mercado.
+
+Uma fonte ligada sem credenciais aparece como `skipped` na coleta. Para criar uma nova fonte: escreva o adaptador, registre-o em `collector/signals/registry.py` e adicione o flag `signals_<nome>_enabled` em `config/settings.py`. A coleta roda a cada `SIGNALS_COLLECT_INTERVAL_HOURS` horas no scheduler.
 
 ---
 
@@ -199,6 +241,7 @@ A documentação interativa completa fica em `http://localhost:8010/docs` (Docke
 meridian/
 ├── api/                  # FastAPI: routers, schemas, dependências
 ├── collector/            # ETL: github_client, market_client, pipeline, market_pipeline, scheduler
+│   └── signals/          # Adaptadores de fonte (github, hackernews, devto, stackoverflow, reddit), registro e pipeline
 ├── core/                 # Lógica de domínio pura (transformer, metrics)
 ├── db/                   # Models SQLAlchemy, sessão, migrations Alembic
 ├── ai/                   # Placeholder da camada de IA
@@ -224,7 +267,7 @@ meridian/
 ## Roadmap
 
 - **Fase 1 (concluída):** coletor do GitHub, API REST, frontend React, Docker, migrations, logs, relatórios semanais e mensais, radar de mercado de trabalho.
-- **Fase 2:** adaptadores de fonte e tabela `signals` com histórico. Hacker News, dev.to e Stack Exchange. Normalização de pontuação e a regra "em alta em pelo menos duas fontes". Filtros para repositórios do GitHub em ascensão e não famosos.
+- **Fase 2 (quase toda feita):** adaptadores de fonte, tabela `signals` com histórico, normalização de pontuação, a regra "em alta em pelo menos duas fontes" e a demanda de mercado por stack já estão prontos. Falta: filtros para repositórios do GitHub em ascensão e não famosos.
 - **Fase 3:** detecção de dores. IA rotulando sinais em lote durante a coleta. Extração do perfil do currículo e geração de ideias com validação. Um provedor de LLM falso para testes e um conjunto de avaliação.
 - **Fase 4:** salvar e acompanhar ideias, exportar esqueleto de README e de issues, mapa de demanda contra oferta por tema, e uma nova home construída em torno do radar da semana.
 

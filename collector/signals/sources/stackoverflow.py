@@ -1,4 +1,5 @@
 import html
+import logging
 import time
 from typing import Optional
 
@@ -8,6 +9,11 @@ from collector.signals.base import Signal, SignalSource, SignalType, from_timest
 from config.settings import settings
 
 API_URL = "https://api.stackexchange.com/2.3/questions"
+
+# Quota: 300 requests/day without a key, 10,000 with the free one.
+LOW_QUOTA = 30
+
+logger = logging.getLogger("meridian.signals")
 
 
 class StackOverflowSource(SignalSource):
@@ -40,7 +46,18 @@ class StackOverflowSource(SignalSource):
 
         response = self._session.get(API_URL, params=params, timeout=30)
         response.raise_for_status()
-        items = response.json().get("items", [])
+        payload = response.json()
+        # The API asks clients to pause after a throttled call; honouring it
+        # avoids a temporary ban. `fetch` isolates the failure to this topic.
+        if payload.get("backoff"):
+            raise RuntimeError(f"Stack Exchange asked to back off {payload['backoff']}s")
+        quota = payload.get("quota_remaining")
+        if quota is not None and quota < LOW_QUOTA:
+            logger.warning(
+                "Stack Exchange quota is low (%s requests left today); set STACKEXCHANGE_KEY "
+                "for 10,000/day", quota,
+            )
+        items = payload.get("items", [])
 
         return [
             Signal(

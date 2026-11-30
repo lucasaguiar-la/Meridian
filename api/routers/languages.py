@@ -6,6 +6,9 @@ from sqlalchemy.orm import Session
 from api.dependencies import get_db
 from api.schemas.market import LanguageMarketOut, MarketSnapshotOut
 from api.schemas.repository import RepositoryOut, RepositoryListOut, RepositoryListMeta, SnapshotOut
+from config.settings import settings
+from core.market_demand import compute_demand, market_config_from_settings
+from db.market_queries import latest_readings
 from db.models import JobMarketSnapshot, Repository, RepositorySnapshot
 
 router = APIRouter(prefix="/languages", tags=["languages"])
@@ -54,12 +57,16 @@ def list_languages(db: Session = Depends(get_db)) -> dict:
         .group_by(Repository.language, market_totals_subq.c.open_positions_count)
         .order_by(func.count(Repository.id).desc())
     ).all()
+    # `open_positions_count` is the raw sum across sources (scales differ);
+    # `demand_score` is the comparable 0-1 figure.
+    demand = compute_demand(latest_readings(db), market_config_from_settings(settings))["stacks"]
     return {
         "data": [
             {
                 "language": r.language,
                 "repository_count": r.count,
                 "open_positions_count": r.open_positions_count,
+                "demand_score": (demand.get(r.language.lower()) or {}).get("demand_score"),
             }
             for r in rows
         ]
