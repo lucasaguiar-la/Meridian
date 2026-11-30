@@ -192,11 +192,20 @@ class CollectorRun(Base):
     """Tracks each collector execution for observability."""
     __tablename__ = "collector_runs"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
+    # github | adzuna | remoteok | signals:<name>. GitHub keeps one row per language.
+    source: Mapped[str] = mapped_column(String(32), nullable=False, server_default="github")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     language: Mapped[Optional[str]] = mapped_column(String(100))
     repos_collected: Mapped[Optional[int]] = mapped_column(Integer)
     repos_updated: Mapped[Optional[int]] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(String(20), default="running")  # running | success | error
+    # Generic count of what the run stored: repos, languages or signals.
+    items_collected: Mapped[Optional[int]] = mapped_column(Integer)
+    # running | success | partial | error | skipped
+    status: Mapped[str] = mapped_column(String(20), default="running")
     error_message: Mapped[Optional[str]] = mapped_column(Text)
+
+    __table_args__ = (Index("ix_collector_runs_source_started", "source", "started_at"),)

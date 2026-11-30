@@ -1,10 +1,12 @@
 import logging
+from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_MISSED
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
 from collector.market_pipeline import run_full_market_collection
 from collector.pipeline import run_full_collection
+from collector.run_tracker import mark_interrupted_runs
 from collector.report_generator import run_monthly_reports, run_weekly_reports
 from collector.signals.pipeline import run_full_signal_collection
 from collector.wait_for_db import wait_for_migrations
@@ -13,8 +15,16 @@ from config.settings import settings
 logger = logging.getLogger("meridian.scheduler")
 
 
+def _log_job_event(event) -> None:
+    if event.code == EVENT_JOB_MISSED:
+        logger.warning("Scheduled job %s missed its run time", event.job_id)
+    else:
+        logger.error("Scheduled job %s failed: %s", event.job_id, event.exception)
+
+
 def start():
     scheduler = BlockingScheduler(timezone="UTC")
+    scheduler.add_listener(_log_job_event, EVENT_JOB_ERROR | EVENT_JOB_MISSED)
 
     scheduler.add_job(
         run_full_collection,
@@ -78,6 +88,9 @@ def start():
         logger.error(
             "Migrations not applied; initial collections may fail until the next run."
         )
+
+    # Runs left as "running" by a previous process that died mid-collection.
+    mark_interrupted_runs()
 
     # Run immediately on startup so the first collection doesn't wait
     logger.info("Running initial collection on startup...")

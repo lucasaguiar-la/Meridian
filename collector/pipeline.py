@@ -110,7 +110,7 @@ def collect_language(language: str, client: Optional[GitHubClient] = None) -> di
         client = GitHubClient()
 
     db: Session = SessionLocal()
-    run = CollectorRun(language=language, status="running")
+    run = CollectorRun(source="github", language=language, status="running")
     db.add(run)
     db.commit()
 
@@ -150,6 +150,7 @@ def collect_language(language: str, client: Optional[GitHubClient] = None) -> di
         elapsed = round(time.time() - start_time, 2)
         run.status = "success"
         run.repos_collected = collected
+        run.items_collected = collected
         run.repos_updated = updated
         run.finished_at = datetime.now(tz=timezone.utc)
         db.commit()

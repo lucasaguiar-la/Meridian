@@ -100,3 +100,26 @@ def test_collect_signals_reports_skipped_sources_from_registry():
     skipped = [{"source": "reddit", "type": "pain", "skipped": "not configured"}]
     with patch.object(pipeline, "build_enabled_sources", return_value=([], skipped)):
         assert pipeline.collect_signals(topics=["python"]) == skipped
+
+
+def test_each_source_gets_its_own_run_record(isolated_run_tracker):
+    from sqlalchemy import select
+
+    from db.models import CollectorRun
+
+    ok = _FakeSource("ok", signals=[_signal(url="https://x/1")])
+    bad = _FakeSource("bad", error=SourceError("down"))
+    skipped = [{"source": "reddit", "type": "pain", "skipped": "not configured"}]
+    fake_store = lambda db, raw: {"fetched": len(raw), "stored": len(raw), "snapshots": len(raw)}  # noqa: E731
+
+    with patch.object(pipeline, "SessionLocal", return_value=MagicMock()), patch.object(
+        pipeline, "store_signals", side_effect=fake_store
+    ), patch.object(pipeline, "build_enabled_sources", return_value=([ok, bad], skipped)):
+        pipeline.collect_signals(topics=["python"])
+
+    db = isolated_run_tracker()
+    runs = {r.source: r for r in db.scalars(select(CollectorRun)).all()}
+    assert set(runs) == {"signals:ok", "signals:bad", "signals:reddit"}
+    assert (runs["signals:ok"].status, runs["signals:ok"].items_collected) == ("success", 1)
+    assert runs["signals:bad"].status == "error" and "down" in runs["signals:bad"].error_message
+    assert runs["signals:reddit"].status == "skipped"

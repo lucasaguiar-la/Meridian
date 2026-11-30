@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from collector.languages import get_active_languages
+from collector.run_tracker import finish_run, record_skipped, start_run
 from collector.signals.base import Signal, SignalSource
 from collector.signals.registry import build_enabled_sources
 from config.settings import settings
@@ -128,6 +129,7 @@ def store_signals(db: Session, raw: Sequence[Signal]) -> dict:
 def collect_source(source: SignalSource, topics: Sequence[str], limit: int) -> dict:
     """Fetch and store one source. Never raises: errors come back in the dict."""
     base = {"source": source.name, "type": source.signal_type.value}
+    run_id = start_run(f"signals:{source.name}")
     db: Session = SessionLocal()
     try:
         counts = store_signals(db, source.fetch(topics, limit))
@@ -136,10 +138,12 @@ def collect_source(source: SignalSource, topics: Sequence[str], limit: int) -> d
             "Collected %d signals (%d snapshots) from %s",
             counts["stored"], counts["snapshots"], source.name,
         )
+        finish_run(run_id, "success", items=counts["stored"])
         return {**base, **counts}
     except Exception as exc:
         db.rollback()
         logger.warning("Signal collection failed for %s: %s", source.name, exc)
+        finish_run(run_id, "error", error=str(exc))
         return {**base, "error": str(exc)}
     finally:
         db.close()
@@ -155,6 +159,8 @@ def collect_signals(
     if sources is None:
         sources, skipped = build_enabled_sources()
         results.extend(skipped)
+        for item in skipped:
+            record_skipped(f"signals:{item['source']}", item["skipped"])
     topics = list(topics) if topics is not None else get_active_languages()
     limit = limit_per_topic or settings.signals_per_topic
 

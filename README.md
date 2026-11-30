@@ -178,7 +178,7 @@ npm run preview   # serve the build locally
 |---|---|---|
 <<<<<<< HEAD
 | GET | `/health` | Status da API e conexão com banco |
-| GET | `/collector/status` | Última execução do collector |
+| GET | `/collector/status` | Estado do collector: `last_run` (última execução do GitHub) e `sources`, uma entrada por fonte com última execução, último sucesso, próxima execução estimada e `overdue` |
 | GET | `/languages` | Lista de linguagens coletadas com contagem de repositórios e de vagas abertas |
 | GET | `/languages/{lang}/ranking` | Top repos por linguagem (`metric`: stars, engagement, growth) |
 | GET | `/languages/{lang}/market` | Vagas de emprego abertas por linguagem (fontes: Adzuna, requer `ADZUNA_APP_ID`/`ADZUNA_APP_KEY`; e RemoteOK, sem credenciais) |
@@ -206,6 +206,8 @@ Cada fonte é um adaptador (`collector/signals/sources/`) que devolve sinais no 
 | `github` | tendência | repositórios mais estrelados da linguagem | `SIGNALS_GITHUB_ENABLED` | `GITHUB_TOKEN` (opcional) |
 | `stackoverflow` | pergunta | perguntas mais votadas da semana por tag | `SIGNALS_STACKOVERFLOW_ENABLED` | `STACKEXCHANGE_KEY` (opcional) |
 | `reddit` | dor | posts da semana que reclamam da linguagem (heurística por palavras-chave) | `SIGNALS_REDDIT_ENABLED` | `REDDIT_CLIENT_ID` e `REDDIT_CLIENT_SECRET` (obrigatórias) |
+
+**Execuções por fonte.** Cada fonte grava seu registro em `collector_runs` (coluna `source`: `github`, `adzuna`, `remoteok`, `signals:github`, `signals:stackoverflow`, `signals:reddit`). O GitHub grava uma linha por linguagem; as demais, uma por ciclo. Os status são `running`, `success`, `partial` (parte falhou), `error` e `skipped` (ligada, mas sem credenciais). Ao subir, o collector marca como `error` as execuções que ficaram presas em `running`. `GET /collector/status` devolve a situação de cada fonte; `next_run_estimate` é o início da última execução mais o intervalo, e `overdue` indica que ela deveria ter rodado de novo (a API e o collector são processos separados, então é uma estimativa).
 
 **Histórico e crescimento.** A tabela `signals` guarda cada item uma vez; a cada coleta, `signal_snapshots` grava uma linha por (sinal, tema, dia) com a métrica do dia. `GET /signals/growth?topic=python&weeks=8` agrupa esses snapshots por semana ISO (segunda a domingo) e devolve, por fonte, a quantidade de sinais, a soma da métrica e a variação % contra a semana anterior. O cálculo é feito por fonte porque as métricas têm unidades diferentes (estrelas, votos, upvotes), e a semana atual vem marcada como `partial`. Como cada fonte devolve no máximo `SIGNALS_PER_TOPIC` itens por tema, a soma da métrica é o melhor indicador; a contagem tende a ficar no limite. Para ver variação é preciso pelo menos duas semanas de coleta.
 

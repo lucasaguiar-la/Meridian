@@ -36,6 +36,9 @@ class AdzunaClient:
         self._country = country if country is not None else settings.adzuna_country
         self._session = requests.Session()
 
+    def is_configured(self) -> bool:
+        return bool(self._app_id and self._app_key)
+
     def count_job_postings(self, keyword: str) -> int:
         """Returns the total number of open postings matching the keyword.
 

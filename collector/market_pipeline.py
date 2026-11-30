@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from collector.languages import get_active_languages
 from collector.market_client import AdzunaClient, RemoteOKClient
+from collector.run_tracker import record_skipped, track_source
 from db.models import JobMarketSnapshot
 from db.session import SessionLocal
 
@@ -99,8 +100,22 @@ def collect_remoteok_languages(
 
 def run_full_market_collection() -> list[dict]:
     languages = get_active_languages()
+    results: list[dict] = []
 
     adzuna_client = AdzunaClient()
-    results = [collect_adzuna_language(lang, client=adzuna_client) for lang in languages]
-    results.extend(collect_remoteok_languages(languages))
+    if adzuna_client.is_configured():
+        results.extend(
+            track_source(
+                SOURCE_ADZUNA,
+                lambda: [collect_adzuna_language(lang, client=adzuna_client) for lang in languages],
+            )
+        )
+    else:
+        # Don't hit the API (and fail once per language) when there are no credentials.
+        logger.info("Adzuna credentials not set; skipping Adzuna collection")
+        record_skipped(SOURCE_ADZUNA, "Adzuna credentials not set")
+
+    results.extend(
+        track_source(SOURCE_REMOTEOK, lambda: collect_remoteok_languages(languages))
+    )
     return results
