@@ -21,17 +21,29 @@ def build_search_query(
     *,
     created_within_days: Optional[int] = None,
     pushed_within_days: Optional[int] = None,
+    min_stars: Optional[int] = None,
+    max_stars: Optional[int] = None,
     today: Optional[date] = None,
 ) -> str:
-    """GitHub search query for a language, optionally limited by repo age.
+    """GitHub search query for a language, optionally limited by repo age and stars.
 
     `created:>` keeps repositories created in the last N days and `pushed:>`
     those with a push in the last N days (both dates in UTC). A missing or
-    non-positive N leaves that filter out. With no filters this is the plain
-    "popular" query the main collector has always used.
+    non-positive N leaves that filter out.
+
+    The star range says what counts as "famous": `min_stars=50, max_stars=1000`
+    gives `stars:50..1000`, so anything above the maximum is left out. A missing
+    or non-positive `max_stars` means no upper bound (`stars:>=min`). With no
+    arguments at all this is the plain "popular" query the main collector has
+    always used (`stars:>50`).
     """
     today = today or datetime.now(timezone.utc).date()
-    query = f"language:{language} stars:>50"
+    if min_stars is None and max_stars is None:
+        stars = "stars:>50"
+    else:
+        low = max(min_stars or 0, 0)
+        stars = f"stars:{low}..{max_stars}" if max_stars and max_stars > 0 else f"stars:>={low}"
+    query = f"language:{language} {stars}"
     if created_within_days and created_within_days > 0:
         query += f" created:>{today - timedelta(days=created_within_days):%Y-%m-%d}"
     if pushed_within_days and pushed_within_days > 0:
@@ -81,12 +93,16 @@ class GitHubClient:
         *,
         created_within_days: Optional[int] = None,
         pushed_within_days: Optional[int] = None,
+        min_stars: Optional[int] = None,
+        max_stars: Optional[int] = None,
     ) -> dict:
         params = {
             "q": build_search_query(
                 language,
                 created_within_days=created_within_days,
                 pushed_within_days=pushed_within_days,
+                min_stars=min_stars,
+                max_stars=max_stars,
             ),
             "sort": "stars",
             "order": "desc",

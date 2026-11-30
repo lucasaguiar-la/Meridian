@@ -47,7 +47,7 @@ What is planned: filters that skip well-known repositories, pain-point detection
 Meridian is moving from "what is popular" to "what is worth building". These items are planned and not implemented yet:
 
 - **No scraping.** Platforms without an API are out of scope, or can be added through a file you import yourself.
-- **Rising, not famous.** Date filters are done: the GitHub signal source searches with `created:>` and `pushed:>` over configurable windows. Still to do: a configurable star range (for example 50 to 1,000), no forks or archived repos, no awesome-lists, tutorials or templates, and today's top repositories as a blocklist. Until the star range exists, a very popular new repository can still show up.
+- **Rising, not famous.** Date and star-range filters are done: the GitHub signal source searches with `created:>`, `pushed:>` and `stars:50..1000` (all configurable). The star range is what defines "famous": a repository above the maximum is left out. Still to do: no forks or archived repos, no awesome-lists, tutorials or templates, and today's top repositories as a blocklist.
 - **Pain points.** Open issues ranked by reactions, feature requests, unanswered questions, and phrases like "is there a tool for..." or "alternative to...".
 - **Ideas from your CV.** You paste your CV, review the profile extracted from it, and get five project ideas. Each one lists the problem, links to the signals behind it, an MVP, a stack that builds on what you already know, what it shows in a portfolio, the risks, and the first three steps. Output is validated in code: the schema must match, the cited signals must exist, and a GitHub check must confirm there is room for the idea.
 - **Your data stays with you.** In a self-hosted setup, your profile and history live on your server, and you bring your own API key or local model.
@@ -206,13 +206,13 @@ Each source is an adapter (`collector/signals/sources/`) that returns signals in
 
 | Source | Type | What it collects | On/off | Credentials |
 |---|---|---|---|---|
-| `github` | trend | rising repositories of the language: created and pushed within a configurable window (default 365 and 30 days), most-starred first | `SIGNALS_GITHUB_ENABLED`, `SIGNALS_GITHUB_CREATED_WITHIN_DAYS`, `SIGNALS_GITHUB_PUSHED_WITHIN_DAYS` (0 turns a filter off) | `GITHUB_TOKEN` (optional) |
+| `github` | trend | rising repositories of the language: created and pushed within a configurable window (default 365 and 30 days) and between 50 and 1,000 stars, most-starred first | `SIGNALS_GITHUB_ENABLED`, `SIGNALS_GITHUB_CREATED_WITHIN_DAYS`, `SIGNALS_GITHUB_PUSHED_WITHIN_DAYS` (0 turns a filter off), `SIGNALS_GITHUB_MIN_STARS`, `SIGNALS_GITHUB_MAX_STARS` (0 = no upper bound) | `GITHUB_TOKEN` (optional) |
 | `hackernews` | trend | stories of the week about the language, by points (Algolia search API) | `SIGNALS_HACKERNEWS_ENABLED` | none |
 | `devto` | trend | articles of the week tagged with the language, by reactions (API v1) | `SIGNALS_DEVTO_ENABLED` | none |
 | `stackoverflow` | question | most-voted questions of the week per tag (Stack Exchange API) | `SIGNALS_STACKOVERFLOW_ENABLED` | `STACKEXCHANGE_KEY` (optional) |
 | `reddit` | pain | posts of the week complaining about the language (keyword heuristic) | `SIGNALS_REDDIT_ENABLED` (off by default) | `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET` (required) |
 
-The GitHub source only looks at repositories created and pushed within the configured windows, so it surfaces new, active projects instead of the all-time most-starred. The main collector (rankings, trending and reports by stars) is not affected. dev.to has no keyword search, so the adapter filters by tag (`c++` becomes `cpp`, `c#` becomes `csharp`). Hacker News search ignores punctuation, so titles are re-checked locally to keep `c++`, `c#` and `go` from matching unrelated stories. Stack Exchange allows 300 requests a day without a key and 10,000 with a free one; the adapter honours `backoff` and warns when the quota runs low.
+The GitHub source only looks at repositories created and pushed within the configured windows, and inside the configured star range (50 to 1,000 by default; anything above is considered famous), so it surfaces new, active, still unknown projects instead of the all-time most-starred. The main collector (rankings, trending and reports by stars) is not affected. dev.to has no keyword search, so the adapter filters by tag (`c++` becomes `cpp`, `c#` becomes `csharp`). Hacker News search ignores punctuation, so titles are re-checked locally to keep `c++`, `c#` and `go` from matching unrelated stories. Stack Exchange allows 300 requests a day without a key and 10,000 with a free one; the adapter honours `backoff` and warns when the quota runs low.
 
 **Runs per source.** Each source writes its own record to `collector_runs` (column `source`: `github`, `adzuna`, `remoteok`, `signals:<name>`). GitHub writes one row per language; the others write one per cycle. Statuses are `running`, `success`, `partial` (part of it failed), `error` and `skipped` (enabled, but missing credentials). On start, the collector marks runs left in `running` as `error`. `GET /collector/status` reports every source; `next_run_estimate` is the start of the last run plus the interval, and `overdue` means it should have run again by now (the API and the collector are separate processes, so this is an estimate).
 
@@ -267,7 +267,7 @@ meridian/
 ## Roadmap
 
 - **Phase 1 (done):** GitHub collector, REST API, React frontend, Docker, migrations, logs, weekly and monthly reports, job market radar.
-- **Phase 2 (mostly done):** Source adapters, a `signals` table with history, score normalization, the "rising in at least two sources" rule and market demand per stack are in. Left: the star range, fork/archive and awesome-list filters for rising GitHub repositories (the date filters are in).
+- **Phase 2 (mostly done):** Source adapters, a `signals` table with history, score normalization, the "rising in at least two sources" rule and market demand per stack are in. Left: the fork/archive and awesome-list filters for rising GitHub repositories (the date and star-range filters are in).
 - **Phase 3:** Pain-point detection. AI labels signals in batches during collection. CV profile extraction and idea generation with validation. A fake LLM provider for tests, plus an evaluation set.
 - **Phase 4:** Saving and tracking ideas, export to README and issue skeletons, demand versus supply map by topic, a new home page built around the weekly radar.
 

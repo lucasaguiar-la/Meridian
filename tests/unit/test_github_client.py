@@ -54,6 +54,11 @@ def test_search_sends_the_date_filters_and_keeps_sorting_by_stars():
     assert params["per_page"] == 5
 
 
+def test_search_sends_the_star_range():
+    q = _search(min_stars=50, max_stars=1000).kwargs["params"]["q"]
+    assert "stars:50..1000" in q and "stars:>50" not in q
+
+
 def test_search_without_windows_is_unchanged():
     assert _search().kwargs["params"]["q"] == "language:python stars:>50"
 
@@ -65,7 +70,8 @@ def test_main_collector_still_asks_for_the_popular_query():
     with patch.object(pipeline, "SessionLocal", return_value=MagicMock()):
         pipeline.collect_language("python", client=client)
     kwargs = client.search_repositories.call_args.kwargs
-    assert "created_within_days" not in kwargs and "pushed_within_days" not in kwargs
+    for key in ("created_within_days", "pushed_within_days", "min_stars", "max_stars"):
+        assert key not in kwargs
 
 
 def test_windows_default_to_a_year_and_a_month_and_reject_negatives():
@@ -76,3 +82,14 @@ def test_windows_default_to_a_year_and_a_month_and_reject_negatives():
     for field in ("signals_github_created_within_days", "signals_github_pushed_within_days"):
         with pytest.raises(ValidationError):
             Settings(**{field: -1})
+
+
+def test_star_range_defaults_and_validation():
+    settings = Settings()
+    assert (settings.signals_github_min_stars, settings.signals_github_max_stars) == (50, 1000)
+    assert Settings(signals_github_max_stars=0).signals_github_max_stars == 0  # no upper bound
+    assert Settings(signals_github_min_stars=1000, signals_github_max_stars=1000)
+    with pytest.raises(ValidationError):
+        Settings(signals_github_min_stars=2000, signals_github_max_stars=1000)
+    with pytest.raises(ValidationError):
+        Settings(signals_github_min_stars=-1)

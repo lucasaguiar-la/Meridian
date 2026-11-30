@@ -9,9 +9,10 @@ class GitHubSource(SignalSource):
     """Trend: rising repositories of a language.
 
     The search keeps only repositories created within `created_within_days`
-    and pushed within `pushed_within_days` (0 turns a filter off), so the
-    most-starred ones among the new and active come up instead of the
-    all-time famous ones.
+    and pushed within `pushed_within_days` (0 turns a filter off) and with
+    between `min_stars` and `max_stars` stars (max 0 = no upper bound). The star
+    range defines "famous": above `max_stars` a repository is left out, so the
+    most-starred ones among the new, active and still unknown come up.
     """
 
     name = "github"
@@ -22,6 +23,8 @@ class GitHubSource(SignalSource):
         client: Optional[GitHubClient] = None,
         created_within_days: Optional[int] = None,
         pushed_within_days: Optional[int] = None,
+        min_stars: Optional[int] = None,
+        max_stars: Optional[int] = None,
     ) -> None:
         self._client = client
         self._created_within_days = (
@@ -34,6 +37,8 @@ class GitHubSource(SignalSource):
             if pushed_within_days is None
             else pushed_within_days
         )
+        self._min_stars = settings.signals_github_min_stars if min_stars is None else min_stars
+        self._max_stars = settings.signals_github_max_stars if max_stars is None else max_stars
 
     def fetch_topic(self, topic: str, limit: int) -> list[Signal]:
         if self._client is None:
@@ -43,6 +48,8 @@ class GitHubSource(SignalSource):
             per_page=limit,
             created_within_days=self._created_within_days,
             pushed_within_days=self._pushed_within_days,
+            min_stars=self._min_stars,
+            max_stars=self._max_stars,
         )
 
         signals = []

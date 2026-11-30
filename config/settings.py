@@ -24,6 +24,16 @@ class Settings(BaseSettings):
             )
         return self
 
+    @model_validator(mode="after")
+    def check_github_star_range(self) -> "Settings":
+        if self.signals_github_max_stars and (
+            self.signals_github_min_stars > self.signals_github_max_stars
+        ):
+            raise ValueError(
+                "SIGNALS_GITHUB_MIN_STARS must not be greater than SIGNALS_GITHUB_MAX_STARS"
+            )
+        return self
+
     # GitHub API
     github_token: str = ""
 
@@ -63,6 +73,10 @@ class Settings(BaseSettings):
     # days (0 turns a filter off; both 0 gives the all-time most-starred).
     signals_github_created_within_days: int = Field(365, ge=0)
     signals_github_pushed_within_days: int = Field(30, ge=0)
+    # Star range of the GitHub source. It defines what counts as "famous":
+    # repositories above the maximum are left out (0 = no upper bound).
+    signals_github_min_stars: int = Field(50, ge=0)
+    signals_github_max_stars: int = Field(1000, ge=0)
     # No credentials needed, so they run by default.
     signals_hackernews_enabled: bool = True
     signals_devto_enabled: bool = True
