@@ -223,6 +223,10 @@ def test_trending_uses_demand_but_not_for_the_trending_flag(db_session, monkeypa
                 db_session.add(SignalSnapshot(
                     id=next_id, signal_id=next_id, topic=lang, snapshot_date=today,
                     metric=100 + rank))
+                # GitHub is ranked by growth speed: give it an earlier snapshot too.
+                db_session.add(SignalSnapshot(
+                    id=10_000 + next_id, signal_id=next_id, topic=lang,
+                    snapshot_date=today - timedelta(days=2), metric=90 + rank))
                 next_id += 1
     db_session.commit()
 

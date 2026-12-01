@@ -193,6 +193,7 @@ npm run preview   # servir o build localmente
 | GET | `/signals` | Sinais coletados (`source`, `type`: trend/pain/question, `tag`, `limit`, `offset`) |
 | GET | `/signals/sources` | Fontes de sinais com estado (`enabled`, `configured`) |
 | GET | `/signals/growth` | Crescimento semanal de um tema (`topic`, `weeks`, `source`, `type`), uma série por fonte |
+| GET | `/signals/rising` | Repositórios ordenados pela velocidade de crescimento, em estrelas por dia, medida nos nossos snapshots (`topic`, `window_days`, `limit`) |
 | GET | `/signals/trending` | Temas ranqueados entre fontes (`window_days`, `limit`, `trending_only`, `type`), com `trending` e detalhe por fonte |
 | POST | `/signals/collect` | Roda agora as fontes ligadas e devolve o resultado por fonte |
 
@@ -220,12 +221,14 @@ A fonte GitHub só olha repositórios criados e com push dentro das janelas conf
 
 **Tema em alta.** `GET /signals/trending?window_days=7` ranqueia os temas combinando as fontes sem somar métricas cruas (estrelas, votos, pontos e upvotes têm escalas diferentes). O cálculo é feito na leitura, a partir de `signals` e `signal_snapshots`:
 
-1. cada sinal vira um percentil dentro da própria fonte e janela (último snapshot da janela, todos os temas juntos, empates pela posição média); uma fonte com menos de `SIGNALS_PERCENTILE_MIN_SAMPLE` sinais fica em `sources_skipped`;
+1. cada sinal vira um percentil dentro da própria fonte e janela (último snapshot da janela, todos os temas juntos, empates pela posição média). No GitHub o percentil ordena as **estrelas ganhas por dia**, não o total de estrelas (veja abaixo), e repositórios que ainda não têm dois snapshots aparecem em `awaiting_history`; uma fonte com menos de `SIGNALS_PERCENTILE_MIN_SAMPLE` sinais fica em `sources_skipped`;
 2. o percentil é multiplicado por um decaimento pela idade do sinal, `0,5^(idade / SIGNALS_DECAY_HALF_LIFE_DAYS)`;
 3. a nota do tema em cada fonte é a média dos `SIGNALS_TRENDING_TOP_N` melhores resultados (ausentes valem 0), então fica entre 0 e 1;
 4. a nota de sinais é a média entre todas as fontes pontuadas, o que premia quem aparece em várias.
 
 Um tema só tem `trending: true` se pelo menos `SIGNALS_TRENDING_MIN_SOURCES` (2) fontes distintas o corroboram, isto é, têm um sinal do tema no percentil `SIGNALS_TRENDING_MIN_PERCENTILE` (50) ou acima e com peso de decaimento de pelo menos 0,25. `source_count` é o número de fontes que corroboram. Os temas que não passam continuam no ranking com `trending: false` (use `trending_only=true` para filtrar). Os padrões são heurísticas e podem ser ajustados por variável de ambiente. Para o decaimento do GitHub funcionar, `published_at` (a data do último push) é atualizada a cada coleta.
+
+**Velocidade de crescimento.** A busca do GitHub não ordena por estrelas ganhas por dia, então a velocidade é medida no nosso próprio histórico: (estrelas no último snapshot da janela - estrelas no primeiro) ÷ dias entre eles (`SIGNALS_VELOCITY_MIN_DAYS`, 1 por padrão). Vale só para fontes cuja métrica apenas acumula (`cumulative_metric` no adaptador; hoje só o GitHub). O repositório precisa de snapshots em dois dias diferentes, então um recém-descoberto fica sem velocidade no primeiro dia ou dois: fica fora do ranking e entra na contagem de `awaiting_history`, e logo depois de um deploy a fonte GitHub pode sumir de `/signals/trending` (aparece em `sources_skipped`) até haver repositórios suficientes com dois snapshots. `GET /signals/rising` lista os repositórios por velocidade, com o total, o ganho, os dias observados e o primeiro e o último dia visto.
 
 **Demanda de vagas.** Contagens de vagas não podem ser somadas entre fontes: o Adzuna conta todas as vagas (milhares por stack) e o RemoteOK só expõe cerca de 100. `GET /market/demand` transforma as contagens de cada fonte em um percentil entre as stacks dentro daquela fonte, então só a posição relativa importa, e depois faz uma média ponderada. Dois cuidados evitam que a amostra pequena do RemoteOK adicione ruído: ele pesa menos (`MARKET_WEIGHT_REMOTEOK=0.4` contra `MARKET_WEIGHT_ADZUNA=1.0`) e exige amostra mínima (`MARKET_MIN_STACKS`, `MARKET_MIN_TOTAL_POSTINGS` e `MARKET_MIN_STACK_POSTINGS` por stack). Uma stack sem nenhuma fonte utilizável recebe `demand_score: null`, nunca 0. A nota também aparece em `GET /languages`, e `GET /signals/trending` a mistura no `score` final de cada tema com o peso `SIGNALS_DEMAND_WEIGHT`.
 

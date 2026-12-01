@@ -107,6 +107,9 @@ class Settings(BaseSettings):
     signals_trending_min_percentile: float = 50.0
     signals_trending_top_n: int = 5
     signals_percentile_min_sample: int = 5
+    # Growth speed (units/day) of cumulative metrics such as GitHub stars needs two
+    # snapshots at least this many days apart.
+    signals_velocity_min_days: int = Field(1, ge=1)
     # Share of the market demand score in a topic's final score. Demand favours
     # already-popular stacks, so it stays low and capped; it never decides "trending".
     signals_demand_weight: float = Field(0.15, ge=0.0, le=0.5)

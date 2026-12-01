@@ -193,6 +193,7 @@ npm run preview   # serve the build locally
 | GET | `/signals` | Collected signals (`source`, `type`: trend/pain/question, `tag`, `limit`, `offset`) |
 | GET | `/signals/sources` | Signal sources with their state (`enabled`, `configured`) |
 | GET | `/signals/growth` | Weekly growth of a topic (`topic`, `weeks`, `source`, `type`), one series per source |
+| GET | `/signals/rising` | Repositories ordered by growth speed, in stars per day, measured on our snapshots (`topic`, `window_days`, `limit`) |
 | GET | `/signals/trending` | Topics ranked across sources (`window_days`, `limit`, `trending_only`, `type`), with `trending` and per-source detail |
 | POST | `/signals/collect` | Run the enabled sources now and return the result per source |
 
@@ -220,12 +221,14 @@ The GitHub source only looks at repositories created and pushed within the confi
 
 **Trending topics.** `GET /signals/trending?window_days=7` ranks topics across sources without adding raw metrics (stars, votes, points and upvotes are on different scales). It is computed at read time from `signals` and `signal_snapshots`:
 
-1. each signal becomes a percentile inside its own source and window (latest snapshot of the window, all topics together, ties by mid-rank); a source with fewer than `SIGNALS_PERCENTILE_MIN_SAMPLE` signals goes to `sources_skipped`;
+1. each signal becomes a percentile inside its own source and window (latest snapshot of the window, all topics together, ties by mid-rank). For GitHub the percentile ranks **stars gained per day**, not total stars (see below), and repositories without two snapshots yet are listed in `awaiting_history`; a source with fewer than `SIGNALS_PERCENTILE_MIN_SAMPLE` signals goes to `sources_skipped`;
 2. the percentile is multiplied by an age decay, `0.5^(age / SIGNALS_DECAY_HALF_LIFE_DAYS)`;
 3. a topic's score in a source is the mean of its `SIGNALS_TRENDING_TOP_N` best results (missing ones count as 0), so it stays between 0 and 1;
 4. the signal score is the mean over every scored source, which rewards being backed by several.
 
 A topic is `trending: true` only when at least `SIGNALS_TRENDING_MIN_SOURCES` (2) distinct sources back it, meaning each has a signal for the topic at or above the `SIGNALS_TRENDING_MIN_PERCENTILE` percentile (50) with a decay weight of at least 0.25. `source_count` is the number of backing sources. Topics that fail stay in the ranking with `trending: false` (use `trending_only=true` to filter them out). The defaults are heuristics; tune them with environment variables. For GitHub's decay to work, `published_at` (the last push date) is refreshed on every collection.
+
+**Growth speed.** GitHub's search can't sort by stars gained per day, so the speed is measured on our own history: (stars in the last snapshot of the window - stars in the first) / days between them (`SIGNALS_VELOCITY_MIN_DAYS`, 1 by default). It applies only to sources whose metric just accumulates (`cumulative_metric` in the adapter; today only GitHub). A repository needs snapshots on two different days, so a newly found one has no speed for its first day or two: it is left out of the ranking and counted in `awaiting_history`, and right after a deploy the GitHub source can be missing from `/signals/trending` (reported in `sources_skipped`) until enough repositories have two snapshots. `GET /signals/rising` lists the repositories by speed, with the total, the gain, the days observed and the first and last day seen.
 
 **Job-market demand.** Open-posting counts can't be added across sources: Adzuna counts every posting (thousands per stack) while RemoteOK only exposes about 100. `GET /market/demand` turns each source's counts into a percentile among stacks inside that source, so only the relative position matters, then takes a weighted mean. Two guards keep the small RemoteOK sample from adding noise: it weighs less (`MARKET_WEIGHT_REMOTEOK=0.4` against `MARKET_WEIGHT_ADZUNA=1.0`), and it needs a minimum sample (`MARKET_MIN_STACKS`, `MARKET_MIN_TOTAL_POSTINGS`, and `MARKET_MIN_STACK_POSTINGS` per stack). A stack with no usable source gets `demand_score: null`, never 0. The score also appears in `GET /languages`, and `GET /signals/trending` mixes it into each topic's final `score` with weight `SIGNALS_DEMAND_WEIGHT`.
 

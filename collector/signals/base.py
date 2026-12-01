@@ -57,6 +57,9 @@ class SignalSource(ABC):
 
     name: ClassVar[str]
     signal_type: ClassVar[SignalType]
+    # True when `metric` only ever accumulates (GitHub stars). Then its growth
+    # speed (per day, from our snapshots) says more than the raw total does.
+    cumulative_metric: ClassVar[bool] = False
 
     def is_configured(self) -> bool:
         """False when the source can't run (e.g. missing credentials)."""

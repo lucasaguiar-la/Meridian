@@ -28,6 +28,11 @@ def is_enabled(name: str) -> bool:
     return bool(getattr(settings, f"signals_{name}_enabled", False))
 
 
+def cumulative_sources() -> list[str]:
+    """Names of the sources whose metric accumulates (growth speed applies)."""
+    return [name for name, cls in SOURCES.items() if cls.cumulative_metric]
+
+
 def list_sources() -> list[dict]:
     """Every known source with its toggle state and whether it can run."""
     return [

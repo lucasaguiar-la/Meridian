@@ -64,6 +64,7 @@ class TrendingTopSignalOut(BaseModel):
     decay_weight: float
     metric: int
     metric_label: str
+    velocity_per_day: Optional[float] = None  # set when the source is ranked by growth speed
 
 
 class TrendingSourceOut(BaseModel):
@@ -72,6 +73,7 @@ class TrendingSourceOut(BaseModel):
     score: float
     signal_count: int
     corroborates: bool
+    basis: str  # "velocity" (growth per day) or "metric" (raw number)
     top_signal: TrendingTopSignalOut
 
 
@@ -92,10 +94,38 @@ class TrendingSkippedSourceOut(BaseModel):
     min_sample: int
 
 
+class TrendingAwaitingOut(BaseModel):
+    source: str
+    signals: int  # signals without two snapshots yet, so no growth speed
+
+
+class RisingSignalOut(BaseModel):
+    source: str
+    topic: str
+    title: str
+    url: str
+    tags: list[str]
+    metric: int  # latest total (e.g. stars)
+    metric_label: str
+    velocity_per_day: float
+    days_observed: int
+    change: int  # total gained (or lost) between the first and the last snapshot
+    first_seen: date
+    last_seen: date
+
+
+class RisingOut(BaseModel):
+    window_days: int
+    generated_at: datetime
+    awaiting_history: int  # signals still without a measurable speed
+    data: list[RisingSignalOut]
+
+
 class TrendingOut(BaseModel):
     window_days: int
     generated_at: datetime
     demand_weight: float
     sources_scored: list[str]
     sources_skipped: list[TrendingSkippedSourceOut]
+    awaiting_history: list[TrendingAwaitingOut]
     data: list[TrendingTopicOut]

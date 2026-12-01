@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -7,6 +8,8 @@ from sqlalchemy.orm import Session
 
 from api.dependencies import get_db
 from api.schemas.signal import (
+    RisingOut,
+    RisingSignalOut,
     SignalGrowthOut,
     SignalGrowthSeriesOut,
     SignalListMeta,
@@ -17,13 +20,15 @@ from api.schemas.signal import (
 )
 from collector.signals.base import SignalType
 from collector.signals.pipeline import collect_signals
-from collector.signals.registry import list_sources
+from collector.signals.registry import cumulative_sources, list_sources
 from config.settings import settings
-from core.signal_growth import week_start, weekly_growth
 from core.market_demand import compute_demand, market_config_from_settings
+from core.signal_growth import week_start, weekly_growth
 from core.signal_scoring import ScoringConfig, SignalPoint, blend_demand, score_topics
+from core.signal_velocity import velocity_per_day
 from db.market_queries import latest_readings
 from db.models import SignalRecord, SignalSnapshot
+from db.signal_queries import window_series
 
 router = APIRouter(prefix="/signals", tags=["signals"])
 
@@ -132,51 +137,44 @@ def trending_topics(
     Each metric becomes a percentile inside its own source and window, decays
     with the signal's age, and a topic is `trending` only when at least
     `SIGNALS_TRENDING_MIN_SOURCES` independent sources back it. The final
-    `score` mixes in the stack's job-market demand with a small weight.
+    `score` mixes in the stack's job-market demand with a small weight. For
+    GitHub the percentile ranks stars gained per day (not total stars), and
+    repositories with fewer than two snapshots are reported in `awaiting_history`.
     """
     now = datetime.now(timezone.utc)
     since = now.date() - timedelta(days=window_days - 1)
+    cumulative = set(cumulative_sources())
 
-    stmt = (
-        select(
-            SignalSnapshot.signal_id,
-            SignalSnapshot.topic,
-            SignalSnapshot.snapshot_date,
-            SignalSnapshot.metric,
-            SignalRecord.source,
-            SignalRecord.signal_type,
-            SignalRecord.title,
-            SignalRecord.url,
-            SignalRecord.metric_label,
-            SignalRecord.published_at,
+    # Each (signal, topic) is ranked by its latest snapshot in the window, except
+    # for cumulative metrics (GitHub stars): those are ranked by growth speed,
+    # measured on the snapshots, and wait until they have two.
+    points: list[SignalPoint] = []
+    awaiting: Counter = Counter()
+    for entry in window_series(
+        db, since, signal_type.value if signal_type else None
+    ).values():
+        row = entry["latest"]
+        rank_value = None
+        if row.source in cumulative:
+            speed = velocity_per_day(entry["points"], settings.signals_velocity_min_days)
+            if speed is None:
+                awaiting[row.source] += 1
+                continue
+            rank_value = speed["per_day"]
+        points.append(
+            SignalPoint(
+                signal_id=row.signal_id,
+                source=row.source,
+                signal_type=row.signal_type,
+                topic=row.topic,
+                title=row.title,
+                url=row.url,
+                metric=row.metric,
+                metric_label=row.metric_label,
+                published_at=row.published_at,
+                rank_value=rank_value,
+            )
         )
-        .join(SignalRecord, SignalRecord.id == SignalSnapshot.signal_id)
-        .where(SignalSnapshot.snapshot_date >= since)
-    )
-    if signal_type:
-        stmt = stmt.where(SignalRecord.signal_type == signal_type.value)
-
-    # Keep each (signal, topic) at its latest snapshot inside the window.
-    latest: dict[tuple[int, str], object] = {}
-    for row in db.execute(stmt):
-        key = (row.signal_id, row.topic)
-        if key not in latest or row.snapshot_date >= latest[key].snapshot_date:
-            latest[key] = row
-
-    points = [
-        SignalPoint(
-            signal_id=r.signal_id,
-            source=r.source,
-            signal_type=r.signal_type,
-            topic=r.topic,
-            title=r.title,
-            url=r.url,
-            metric=r.metric,
-            metric_label=r.metric_label,
-            published_at=r.published_at,
-        )
-        for r in latest.values()
-    ]
     result = score_topics(
         points,
         now,
@@ -203,7 +201,65 @@ def trending_topics(
         demand_weight=settings.signals_demand_weight,
         sources_scored=result["sources_scored"],
         sources_skipped=result["sources_skipped"],
+        awaiting_history=[
+            {"source": name, "signals": count} for name, count in sorted(awaiting.items())
+        ],
         data=topics[:limit],
+    )
+
+
+@router.get("/rising", response_model=RisingOut)
+def rising_signals(
+    topic: Optional[str] = Query(None, description="Theme, e.g. a language such as python"),
+    window_days: int = Query(7, ge=2, le=90, description="Window the speed is measured on"),
+    limit: int = Query(20, ge=1, le=200),
+    db: Session = Depends(get_db),
+) -> RisingOut:
+    """Repositories ordered by growth speed (stars gained per day).
+
+    GitHub's search can't sort by this, so it is measured on our snapshots:
+    (stars in the last snapshot - stars in the first) / days between them,
+    inside the window. A repository needs two snapshots on different days to
+    have a speed; the others are counted in `awaiting_history`.
+    """
+    now = datetime.now(timezone.utc)
+    since = now.date() - timedelta(days=window_days - 1)
+    series = window_series(
+        db,
+        since,
+        topic=topic.strip().lower() if topic else None,
+        sources=cumulative_sources(),
+    )
+
+    ranked, awaiting = [], 0
+    for entry in series.values():
+        row = entry["latest"]
+        speed = velocity_per_day(entry["points"], settings.signals_velocity_min_days)
+        if speed is None:
+            awaiting += 1
+            continue
+        ranked.append(
+            RisingSignalOut(
+                source=row.source,
+                topic=row.topic,
+                title=row.title,
+                url=row.url,
+                tags=list(row.tags or []),
+                metric=row.metric,
+                metric_label=row.metric_label,
+                velocity_per_day=speed["per_day"],
+                days_observed=speed["days_observed"],
+                change=speed["change"],
+                first_seen=speed["first_date"],
+                last_seen=speed["last_date"],
+            )
+        )
+    ranked.sort(key=lambda r: (-r.velocity_per_day, -r.metric, r.url))
+    return RisingOut(
+        window_days=window_days,
+        generated_at=now,
+        awaiting_history=awaiting,
+        data=ranked[:limit],
     )
 
 

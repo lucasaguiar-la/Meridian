@@ -51,6 +51,7 @@ class GitHubSource(SignalSource):
 
     name = "github"
     signal_type = SignalType.TREND
+    cumulative_metric = True  # stars: what matters for "rising" is stars gained per day
 
     def __init__(
         self,

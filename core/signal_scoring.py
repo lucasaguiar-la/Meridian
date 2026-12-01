@@ -31,6 +31,13 @@ class SignalPoint:
     metric: int
     metric_label: str
     published_at: datetime
+    # What the percentile is computed on when it isn't `metric`: the growth
+    # speed (units per day) of a cumulative metric. None = use `metric`.
+    rank_value: Optional[float] = None
+
+    @property
+    def value(self) -> float:
+        return self.metric if self.rank_value is None else self.rank_value
 
 
 @dataclass(frozen=True)
@@ -102,9 +109,9 @@ def score_topics(
     cells: dict[tuple[str, str], dict] = {}
 
     for source, source_points in sorted(by_source.items()):
-        metric_by_signal: dict[int, int] = {}
+        metric_by_signal: dict[int, float] = {}
         for p in source_points:
-            metric_by_signal[p.signal_id] = max(p.metric, metric_by_signal.get(p.signal_id, p.metric))
+            metric_by_signal[p.signal_id] = max(p.value, metric_by_signal.get(p.signal_id, p.value))
         if len(metric_by_signal) < cfg.min_sample:
             skipped.append(
                 {
@@ -151,6 +158,8 @@ def score_topics(
                     and i["weight"] >= MIN_CORROBORATION_WEIGHT
                     for i in items
                 ),
+                # "velocity" when the percentile ranks growth per day, else the raw metric.
+                "basis": "velocity" if best["point"].rank_value is not None else "metric",
                 "top_signal": {
                     "title": best["point"].title,
                     "url": best["point"].url,
@@ -158,6 +167,7 @@ def score_topics(
                     "decay_weight": round(best["weight"], 3),
                     "metric": best["point"].metric,
                     "metric_label": best["point"].metric_label,
+                    "velocity_per_day": best["point"].rank_value,
                 },
             }
         )
