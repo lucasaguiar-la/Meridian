@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from typing import Optional, Sequence
 
@@ -19,6 +20,11 @@ logger = logging.getLogger("meridian.signals")
 MAX_URL_LENGTH = 1024
 
 
+def _max_known(a: Optional[int], b: Optional[int]) -> Optional[int]:
+    """The larger of two counts, where None means unknown."""
+    return max((v for v in (a, b) if v is not None), default=None)
+
+
 def merge_signals(signals: Sequence[Signal]) -> list[Signal]:
     """Collapse duplicates by (source, url), uniting their tags.
 
@@ -32,17 +38,12 @@ def merge_signals(signals: Sequence[Signal]) -> list[Signal]:
         if existing is None:
             merged[key] = signal
             continue
-        tags = tuple(dict.fromkeys([*existing.tags, *signal.tags]))
-        merged[key] = Signal(
-            source=existing.source,
-            type=existing.type,
-            title=existing.title,
-            url=existing.url,
-            tags=tags,
+        merged[key] = replace(
+            existing,
+            tags=tuple(dict.fromkeys([*existing.tags, *signal.tags])),
             metric=max(existing.metric, signal.metric),
-            metric_label=existing.metric_label,
-            published_at=existing.published_at,
-            topic=existing.topic,
+            reactions_total=_max_known(existing.reactions_total, signal.reactions_total),
+            comments_count=_max_known(existing.comments_count, signal.comments_count),
         )
     return list(merged.values())
 
@@ -63,6 +64,8 @@ def _upsert_signals(db: Session, signals: Sequence[Signal]) -> dict[tuple[str, s
                 "tags": list(s.tags),
                 "metric": s.metric,
                 "metric_label": s.metric_label,
+                "reactions_total": s.reactions_total,
+                "comments_count": s.comments_count,
                 "published_at": s.published_at,
             }
         )
@@ -77,6 +80,8 @@ def _upsert_signals(db: Session, signals: Sequence[Signal]) -> dict[tuple[str, s
             "tags": stmt.excluded.tags,
             "metric": stmt.excluded.metric,
             "metric_label": stmt.excluded.metric_label,
+            "reactions_total": stmt.excluded.reactions_total,
+            "comments_count": stmt.excluded.comments_count,
             # GitHub's date is `pushed_at`, which moves; the trending decay needs it fresh.
             "published_at": stmt.excluded.published_at,
             "collected_at": func.now(),

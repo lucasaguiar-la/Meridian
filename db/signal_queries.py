@@ -1,7 +1,7 @@
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from db.models import SignalRecord, SignalSnapshot
@@ -13,6 +13,7 @@ def window_series(
     signal_type: Optional[str] = None,
     topic: Optional[str] = None,
     sources: Optional[list[str]] = None,
+    exclude_sources: Optional[list[str]] = None,
 ) -> dict[tuple[int, str], dict]:
     """Snapshots since `since`, grouped per (signal, topic).
 
@@ -41,6 +42,8 @@ def window_series(
         stmt = stmt.where(SignalSnapshot.topic == topic)
     if sources is not None:
         stmt = stmt.where(SignalRecord.source.in_(sources))
+    if exclude_sources:
+        stmt = stmt.where(SignalRecord.source.not_in(exclude_sources))
 
     series: dict[tuple[int, str], dict] = {}
     for row in db.execute(stmt):
@@ -49,3 +52,53 @@ def window_series(
         if row.snapshot_date >= entry["latest"].snapshot_date:
             entry["latest"] = row
     return series
+
+
+def list_pains(
+    db: Session,
+    *,
+    source: str,
+    sort: str,
+    min_reactions: int,
+    language: Optional[str],
+    fresh_for: timedelta,
+    limit: int,
+    offset: int,
+) -> tuple[list[SignalRecord], int, Optional[datetime]]:
+    """Issues of `source` still showing up in collections: (page, total, last collection).
+
+    There is no open/closed state: a closed issue just stops coming back from the
+    search. So only rows seen within `fresh_for` of the source's latest collection
+    are listed. Measuring from that collection (not from now) keeps the list
+    filled while the collector is stopped.
+
+    `sort` is "thumbs_up" or "engagement" (reactions plus comments). `language`
+    matches the topic the issue was found under, not its tags: a label could be
+    called "go".
+    """
+    last = db.scalar(
+        select(func.max(SignalRecord.collected_at)).where(SignalRecord.source == source)
+    )
+    if last is None:
+        return [], 0, None
+
+    reactions = func.coalesce(SignalRecord.reactions_total, 0)
+    stmt = select(SignalRecord).where(
+        SignalRecord.source == source, SignalRecord.collected_at >= last - fresh_for
+    )
+    if min_reactions > 0:
+        stmt = stmt.where(reactions >= min_reactions)
+    if language:
+        stmt = stmt.where(
+            exists().where(
+                SignalSnapshot.signal_id == SignalRecord.id,
+                func.lower(SignalSnapshot.topic) == language.lower(),
+            )
+        )
+
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    order = [SignalRecord.metric.desc(), SignalRecord.id.desc()]
+    if sort == "engagement":
+        order.insert(0, (reactions + func.coalesce(SignalRecord.comments_count, 0)).desc())
+    rows = db.scalars(stmt.order_by(*order).limit(limit).offset(offset)).all()
+    return list(rows), total, last

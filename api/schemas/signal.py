@@ -28,6 +28,31 @@ class SignalListOut(BaseModel):
     meta: SignalListMeta
 
 
+class PainSignalOut(BaseModel):
+    source: str
+    repository: str  # "owner/repo"
+    title: str
+    url: str
+    tags: list[str]
+    thumbs_up: int
+    reactions_total: int  # every reaction, of any kind
+    comments_count: int
+    published_at: datetime  # when the issue was opened
+    collected_at: datetime
+
+
+class PainListMeta(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    last_collected_at: Optional[datetime] = None
+
+
+class PainListOut(BaseModel):
+    data: list[PainSignalOut]
+    meta: PainListMeta
+
+
 class SignalSourceOut(BaseModel):
     name: str
     type: str

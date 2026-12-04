@@ -154,6 +154,9 @@ class SignalRecord(Base):
     tags: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     metric: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     metric_label: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    # Only for sources that have them (GitHub issues); NULL otherwise.
+    reactions_total: Mapped[Optional[int]] = mapped_column(Integer)
+    comments_count: Mapped[Optional[int]] = mapped_column(Integer)
     published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     collected_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

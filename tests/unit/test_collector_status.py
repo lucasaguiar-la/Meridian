@@ -42,7 +42,7 @@ def test_never_run_sources(db_session):
     entries = _by_source(get_sources_status(db_session, now=NOW, cfg=_cfg()))
     assert set(entries) == {
         "github", "adzuna", "remoteok",
-        "signals:github", "signals:stackoverflow", "signals:reddit",
+        "signals:github", "signals:github_issues", "signals:stackoverflow", "signals:reddit",
         "signals:hackernews", "signals:devto",
     }
     github = entries["github"]
@@ -103,4 +103,4 @@ def test_endpoint_keeps_last_run_as_latest_github_run(db_session):
 def test_endpoint_without_runs(db_session):
     result = collector_status(db=db_session)
     assert result["last_run"] is None and result["status"] == "never_run"
-    assert len(result["sources"]) == 8
+    assert len(result["sources"]) == 9

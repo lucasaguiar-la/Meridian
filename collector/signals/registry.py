@@ -9,6 +9,7 @@ from config.settings import settings
 from collector.signals.base import SignalSource
 from collector.signals.sources import (
     DevToSource,
+    GitHubIssuesSource,
     GitHubSource,
     HackerNewsSource,
     RedditSource,
@@ -17,6 +18,7 @@ from collector.signals.sources import (
 
 SOURCES: dict[str, type[SignalSource]] = {
     GitHubSource.name: GitHubSource,
+    GitHubIssuesSource.name: GitHubIssuesSource,
     StackOverflowSource.name: StackOverflowSource,
     HackerNewsSource.name: HackerNewsSource,
     DevToSource.name: DevToSource,
@@ -31,6 +33,11 @@ def is_enabled(name: str) -> bool:
 def cumulative_sources() -> list[str]:
     """Names of the sources whose metric accumulates (growth speed applies)."""
     return [name for name, cls in SOURCES.items() if cls.cumulative_metric]
+
+
+def non_analytics_sources() -> list[str]:
+    """Sources left out of the per-topic analytics, enabled or not (old rows stay)."""
+    return [name for name, cls in SOURCES.items() if not cls.in_topic_analytics]
 
 
 def list_sources() -> list[dict]:

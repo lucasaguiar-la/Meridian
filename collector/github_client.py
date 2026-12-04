@@ -39,6 +39,61 @@ def parse_repo_topics(value: "str | Sequence[str] | None") -> list[str]:
     return topics
 
 
+_PLAIN_LABEL_RE = re.compile(r"^[A-Za-z0-9_-]+$")  # needs no quotes in a query
+_UNSAFE_LABEL_CHARS_RE = re.compile(r'["\\\x00-\x1f\x7f]')
+
+
+def parse_labels(value: "str | Sequence[str] | None") -> list[str]:
+    """Normalise issue labels from a comma-separated string or a list.
+
+    Unlike repository topics, labels may contain spaces, colons or emoji. Quotes,
+    backslashes and control characters are removed so a label can't break out of
+    its quoted form and change the query. Duplicates are dropped ignoring case.
+    """
+    if not value:
+        return []
+    items = value.split(",") if isinstance(value, str) else value
+    labels: dict[str, str] = {}
+    for item in items:
+        label = _UNSAFE_LABEL_CHARS_RE.sub("", str(item)).strip()
+        if label:
+            labels.setdefault(label.lower(), label)
+    return list(labels.values())
+
+
+def build_issue_search_query(
+    language: str,
+    *,
+    labels: Sequence[str],
+    min_reactions: int = 0,
+    created_within_days: Optional[int] = None,
+    today: Optional[date] = None,
+) -> str:
+    """GitHub search query for open issues of repositories written in a language.
+
+    Several labels are ORed (comma-separated in one `label:` qualifier).
+    `min_reactions` counts every reaction, not only thumbs up. A non-positive
+    `min_reactions` or `created_within_days` leaves that qualifier out.
+    """
+    query = f"is:issue is:open archived:false language:{language}"
+    parsed = parse_labels(labels)
+    if parsed:
+        query += " label:" + ",".join(
+            label if _PLAIN_LABEL_RE.match(label) else f'"{label}"' for label in parsed
+        )
+    if min_reactions > 0:
+        query += f" reactions:>={min_reactions}"
+    if created_within_days and created_within_days > 0:
+        today = today or datetime.now(timezone.utc).date()
+        query += f" created:>{today - timedelta(days=created_within_days):%Y-%m-%d}"
+    if len(query) > MAX_QUERY_LENGTH:
+        raise ValueError(
+            f"GitHub search query is {len(query)} characters (max {MAX_QUERY_LENGTH}); "
+            "use fewer labels"
+        )
+    return query
+
+
 def build_search_query(
     language: str,
     *,
@@ -117,20 +172,42 @@ class GitHubClient:
         return response.json()
 
     def _check_rate_limit(self, response: requests.Response) -> None:
-        remaining = int(response.headers.get("X-RateLimit-Remaining", 1))
-        reset_ts = int(response.headers.get("X-RateLimit-Reset", 0))
+        """Wait out a rate limit and raise `RateLimitError`; warn when running low.
 
-        if response.status_code == 403 and remaining == 0:
-            wait_seconds = max(reset_ts - int(time.time()), 0) + 5
-            logger.warning(
-                "GitHub rate limit reached. Waiting %d seconds.", wait_seconds,
-                extra={"reset_at": datetime.fromtimestamp(reset_ts, tz=timezone.utc).isoformat()},
-            )
+        GitHub answers 403 or 429. The primary limit has `Remaining: 0` and a
+        reset time; the secondary one may only send `Retry-After`. A 403 with
+        neither is a permission problem and is left to `raise_for_status`.
+        """
+        headers = response.headers
+        remaining = int(headers.get("X-RateLimit-Remaining", 1))
+        reset_ts = int(headers.get("X-RateLimit-Reset", 0))
+        retry_after = headers.get("Retry-After")
+
+        if response.status_code == 429 or (
+            response.status_code == 403 and (remaining == 0 or retry_after is not None)
+        ):
+            if retry_after is not None:
+                wait_seconds = int(retry_after)
+            elif remaining == 0:
+                wait_seconds = max(reset_ts - int(time.time()), 0) + 5
+            else:
+                wait_seconds = 60
+            logger.warning("GitHub rate limit reached. Waiting %d seconds.", wait_seconds)
             time.sleep(wait_seconds)
             raise RateLimitError("Rate limit hit; caller should retry.")
 
-        if remaining < 50:
+        # Relative to the limit: the search API only allows 10 to 30 a minute.
+        limit = int(headers.get("X-RateLimit-Limit", 0))
+        threshold = min(50, limit // 5) if limit else 50
+        if remaining < threshold:
             logger.info("GitHub rate limit low: %d requests remaining.", remaining)
+
+    def _search(self, path: str, params: dict) -> dict:
+        """A search call, retried once after a rate limit (`_get` already waited)."""
+        try:
+            return self._get(path, params=params)
+        except RateLimitError:
+            return self._get(path, params=params)
 
     def search_repositories(
         self,
@@ -164,7 +241,30 @@ class GitHubClient:
             "per_page": min(per_page, 100),
             "page": page,
         }
-        return self._get("/search/repositories", params=params)
+        return self._search("/search/repositories", params)
+
+    def search_issues(
+        self,
+        language: str,
+        *,
+        labels: Sequence[str],
+        min_reactions: int = 0,
+        created_within_days: Optional[int] = None,
+        per_page: int = 100,
+    ) -> dict:
+        """Open issues of a language, the most thumbs-up first."""
+        params = {
+            "q": build_issue_search_query(
+                language,
+                labels=labels,
+                min_reactions=min_reactions,
+                created_within_days=created_within_days,
+            ),
+            "sort": "reactions-+1",
+            "order": "desc",
+            "per_page": min(per_page, 100),
+        }
+        return self._search("/search/issues", params)
 
     def get_readme_size(self, full_name: str) -> int:
         """Size in bytes of a repository's README, 0 when it has none.

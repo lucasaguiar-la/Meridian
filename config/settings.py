@@ -96,6 +96,18 @@ class Settings(BaseSettings):
     # Repositories in the stored top-N by stars of the language (what the main
     # collector shows as the front page) are blocklisted. 0 = no blocklist.
     signals_github_blocklist_top_n: int = Field(100, ge=0)
+    # GitHub issues source = pains: open issues carrying a feature-request label,
+    # ordered by reactions. Labels are comma-separated and ORed.
+    signals_github_issues_enabled: bool = True
+    signals_github_issues_labels: str = "enhancement,feature request,feature-request,feature"
+    # Floor on the total reactions of an issue (0 = no floor). Without it, ranking
+    # by interactions fills up with bot comment threads nobody reacted to.
+    signals_github_issues_min_reactions: int = Field(5, ge=0)
+    # Only issues opened in the last N days (0 = any age).
+    signals_github_issues_created_within_days: int = Field(365, ge=0)
+    # Cap per repository inside a language, so one popular project can't take
+    # the whole list (0 = no cap).
+    signals_github_issues_max_per_repo: int = Field(3, ge=0)
     # No credentials needed, so they run by default.
     signals_hackernews_enabled: bool = True
     signals_devto_enabled: bool = True

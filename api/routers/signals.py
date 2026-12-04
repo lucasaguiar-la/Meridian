@@ -1,5 +1,6 @@
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from enum import Enum
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
@@ -8,6 +9,9 @@ from sqlalchemy.orm import Session
 
 from api.dependencies import get_db
 from api.schemas.signal import (
+    PainListMeta,
+    PainListOut,
+    PainSignalOut,
     RisingOut,
     RisingSignalOut,
     SignalGrowthOut,
@@ -20,7 +24,12 @@ from api.schemas.signal import (
 )
 from collector.signals.base import SignalType
 from collector.signals.pipeline import collect_signals
-from collector.signals.registry import cumulative_sources, list_sources
+from collector.signals.registry import (
+    cumulative_sources,
+    list_sources,
+    non_analytics_sources,
+)
+from collector.signals.sources.github_issues import GitHubIssuesSource, repository_of
 from config.settings import settings
 from core.market_demand import compute_demand, market_config_from_settings
 from core.signal_growth import week_start, weekly_growth
@@ -28,9 +37,17 @@ from core.signal_scoring import ScoringConfig, SignalPoint, blend_demand, score_
 from core.signal_velocity import velocity_per_day
 from db.market_queries import latest_readings
 from db.models import SignalRecord, SignalSnapshot
-from db.signal_queries import window_series
+from db.signal_queries import list_pains, window_series
 
 router = APIRouter(prefix="/signals", tags=["signals"])
+
+# A pain not seen for this many collection cycles is taken as closed (or no longer relevant).
+PAIN_STALE_AFTER_CYCLES = 3
+
+
+class PainSort(str, Enum):
+    THUMBS_UP = "thumbs_up"
+    ENGAGEMENT = "engagement"  # reactions plus comments
 
 
 @router.get("", response_model=SignalListOut)
@@ -69,6 +86,59 @@ def list_signals(
     )
 
 
+@router.get("/pains", response_model=PainListOut)
+def pain_signals(
+    sort: PainSort = Query(PainSort.THUMBS_UP, description="thumbs_up, or engagement"),
+    language: Optional[str] = Query(None, description="e.g. python"),
+    min_reactions: Optional[int] = Query(
+        None, ge=0, description="Floor on total reactions (default: the collection floor)"
+    ),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+) -> PainListOut:
+    """Open feature requests ordered by reactions.
+
+    `engagement` orders by reactions plus comments, among the collected issues.
+    A `min_reactions` below the collection floor adds nothing: those issues were
+    never collected.
+    """
+    rows, total, last_collected_at = list_pains(
+        db,
+        source=GitHubIssuesSource.name,
+        sort=sort.value,
+        min_reactions=(
+            settings.signals_github_issues_min_reactions if min_reactions is None else min_reactions
+        ),
+        language=language.strip() if language else None,
+        fresh_for=timedelta(
+            hours=PAIN_STALE_AFTER_CYCLES * settings.signals_collect_interval_hours
+        ),
+        limit=limit,
+        offset=offset,
+    )
+    return PainListOut(
+        data=[
+            PainSignalOut(
+                source=r.source,
+                repository=repository_of(r.url),
+                title=r.title,
+                url=r.url,
+                tags=list(r.tags or []),
+                thumbs_up=r.metric,
+                reactions_total=r.reactions_total or 0,
+                comments_count=r.comments_count or 0,
+                published_at=r.published_at,
+                collected_at=r.collected_at,
+            )
+            for r in rows
+        ],
+        meta=PainListMeta(
+            total=total, limit=limit, offset=offset, last_collected_at=last_collected_at
+        ),
+    )
+
+
 @router.get("/sources", response_model=list[SignalSourceOut])
 def signal_sources() -> list[dict]:
     return list_sources()
@@ -97,7 +167,11 @@ def signal_growth(
             SignalRecord.metric_label,
         )
         .join(SignalRecord, SignalRecord.id == SignalSnapshot.signal_id)
-        .where(SignalSnapshot.topic == topic, SignalSnapshot.snapshot_date >= since)
+        .where(
+            SignalSnapshot.topic == topic,
+            SignalSnapshot.snapshot_date >= since,
+            SignalRecord.source.not_in(non_analytics_sources()),
+        )
     )
     if source:
         stmt = stmt.where(SignalRecord.source == source)
@@ -151,7 +225,10 @@ def trending_topics(
     points: list[SignalPoint] = []
     awaiting: Counter = Counter()
     for entry in window_series(
-        db, since, signal_type.value if signal_type else None
+        db,
+        since,
+        signal_type.value if signal_type else None,
+        exclude_sources=non_analytics_sources(),
     ).values():
         row = entry["latest"]
         rank_value = None

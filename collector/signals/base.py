@@ -9,7 +9,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
-from typing import ClassVar, Sequence
+from typing import ClassVar, Optional, Sequence
 
 logger = logging.getLogger("meridian.signals")
 
@@ -38,6 +38,9 @@ class Signal:
     published_at: datetime  # timezone-aware, UTC
     metric_label: str = ""  # unit of `metric`, e.g. "stars", "score", "upvotes"
     topic: str = ""  # the theme that was searched (a language), used for history/growth
+    # Extra engagement numbers, only for sources that have them (GitHub issues).
+    reactions_total: Optional[int] = None  # every reaction, of any kind
+    comments_count: Optional[int] = None
 
     def __post_init__(self) -> None:
         if self.published_at.tzinfo is None:
@@ -60,6 +63,9 @@ class SignalSource(ABC):
     # True when `metric` only ever accumulates (GitHub stars). Then its growth
     # speed (per day, from our snapshots) says more than the raw total does.
     cumulative_metric: ClassVar[bool] = False
+    # False keeps the source out of the per-topic analytics (/signals/trending and
+    # /signals/growth): its signals are only listed.
+    in_topic_analytics: ClassVar[bool] = True
 
     def is_configured(self) -> bool:
         """False when the source can't run (e.g. missing credentials)."""
