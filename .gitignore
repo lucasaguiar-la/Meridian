@@ -65,6 +65,7 @@ data/final/*/
 !data/final/
 repository_data.csv
 github_dataset.csv
+graphify-out
 
 # Others
 gitup.sh
