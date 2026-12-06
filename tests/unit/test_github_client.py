@@ -69,7 +69,8 @@ def test_the_longest_realistic_query_still_fits_githubs_limit():
     query = build_search_query(
         "typescript", created_within_days=365, pushed_within_days=30,
         min_stars=50, max_stars=100000, exclude_forks=True, exclude_archived=True,
-        exclude_junk=True, repo_topics=["machine-learning", "cli"], today=TODAY,
+        exclude_junk=True, repo_topics=["machine-learning", "cli"], help_wanted="both",
+        today=TODAY,
     )
     assert len(query) <= 256
 

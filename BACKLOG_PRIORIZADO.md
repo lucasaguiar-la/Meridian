@@ -391,6 +391,20 @@ Essa sequencia entrega valor visivel cedo, reduz risco tecnico e prepara bem os 
 
 ---
 
+## Protecao dos endpoints que gastam cota
+
+**Situacao**
+
+O `POST /signals/free-space` ja exige `X-Admin-Token` e tem limite por IP (`api/security.py`, dependencia `require_admin`). O `POST /signals/collect` e o `POST /reports/generate` continuam abertos: qualquer um que alcance a API pode disparar coletas e gastar a cota do GitHub.
+
+**Proximos passos**
+
+- aplicar `dependencies=[Depends(require_admin)]` em `POST /signals/collect` e `POST /reports/generate` (uma linha por rota)
+- decidir o botao de gerar relatorio do frontend (`frontend/src/pages/Reports.jsx`), que chama `/reports/generate` sem token e quebraria ao proteger a rota. O frontend publico nao pode carregar um token de admin: ou o botao some do site publico, ou vira um modo admin a parte
+- opcional: publicar a porta da API so em loopback (`127.0.0.1:8010:8000`) para que ninguem contorne o nginx e forje o `X-Forwarded-For`
+
+---
+
 ## Backlog de Curto Prazo
 
 Se a ideia for escolher apenas os proximos passos imediatos, eu recomendaria este recorte:

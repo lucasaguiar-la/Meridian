@@ -28,4 +28,4 @@ def test_tolerates_connection_errors_then_times_out():
 
 
 def test_expected_head_matches_repo_migrations():
-    assert wait_for_db._expected_head() == "006"
+    assert wait_for_db._expected_head() == "007"

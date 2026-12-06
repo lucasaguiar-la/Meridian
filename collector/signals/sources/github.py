@@ -41,7 +41,8 @@ class GitHubSource(SignalSource):
     range defines "famous": above `max_stars` a repository is left out, so the
     most-starred ones among the new, active and still unknown come up. Forks and
     archived repositories are left out, and `repo_topics` (GitHub `topic:`
-    qualifiers, all required) narrows the search further when set.
+    qualifiers, all required) narrows the search further when set. `help_wanted` keeps only
+    repositories with open `help wanted` and/or `good first issue` issues.
 
     The results are then cleaned: junk (awesome-lists, courses and tutorials,
     dotfiles, mirrors, templates) is dropped, a license and a minimal README
@@ -63,6 +64,7 @@ class GitHubSource(SignalSource):
         exclude_forks: Optional[bool] = None,
         exclude_archived: Optional[bool] = None,
         repo_topics: Optional[Sequence[str]] = None,
+        help_wanted: Optional[str] = None,
         exclude_junk: Optional[bool] = None,
         junk_words: Optional[Sequence[str]] = None,
         require_license: Optional[bool] = None,
@@ -93,6 +95,9 @@ class GitHubSource(SignalSource):
         )
         self._repo_topics = parse_repo_topics(
             settings.signals_github_topics if repo_topics is None else repo_topics
+        )
+        self._help_wanted = (
+            settings.signals_github_help_wanted if help_wanted is None else help_wanted
         )
         self._exclude_junk = (
             settings.signals_github_exclude_junk if exclude_junk is None else exclude_junk
@@ -230,6 +235,7 @@ class GitHubSource(SignalSource):
             exclude_archived=self._exclude_archived,
             repo_topics=self._repo_topics,
             exclude_junk=self._exclude_junk,
+            help_wanted=self._help_wanted,
         )
 
     def _warn_empty(self, topic: str) -> None:
@@ -243,6 +249,11 @@ class GitHubSource(SignalSource):
             )
         else:
             hint = "try a wider star range or longer created/pushed windows"
+        if self._help_wanted != "off":
+            hint += (
+                "; SIGNALS_GITHUB_HELP_WANTED only counts issues labelled exactly "
+                "`help wanted` / `good first issue`"
+            )
         logger.warning(
             "GitHub search for %s returned no repositories (query: %s); %s", topic, query, hint
         )

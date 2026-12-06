@@ -191,6 +191,39 @@ class SignalSnapshot(Base):
     )
 
 
+class KeywordCheck(Base):
+    """Free-space check of a keyword: how many repositories already cover it and the biggest one.
+
+    One row per keyword per day (a repeated check the same day rewrites it).
+    "Active" repositories are those not archived and pushed within `active_days`.
+    """
+    __tablename__ = "keyword_checks"
+
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
+    keyword: Mapped[str] = mapped_column(String(100), nullable=False)
+    check_date: Mapped[date] = mapped_column(Date, nullable=False)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    active_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_repos: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    active_repos: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # Most starred repository of each group; NULL when the group is empty.
+    top_name: Mapped[Optional[str]] = mapped_column(String(200))
+    top_url: Mapped[Optional[str]] = mapped_column(String(512))
+    top_stars: Mapped[Optional[int]] = mapped_column(Integer)
+    top_pushed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    top_active_name: Mapped[Optional[str]] = mapped_column(String(200))
+    top_active_url: Mapped[Optional[str]] = mapped_column(String(512))
+    top_active_stars: Mapped[Optional[int]] = mapped_column(Integer)
+    top_active_pushed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint("keyword", "check_date", name="uq_keyword_check_per_day"),
+        Index("ix_keyword_checks_keyword_checked", "keyword", "checked_at"),
+    )
+
+
 class CollectorRun(Base):
     """Tracks each collector execution for observability."""
     __tablename__ = "collector_runs"

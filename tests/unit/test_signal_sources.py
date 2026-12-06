@@ -54,7 +54,7 @@ def test_github_source_maps_repositories_to_trend_signals():
     client.search_repositories.assert_called_once_with(
         language="python", per_page=25, created_within_days=365, pushed_within_days=30,
         min_stars=50, max_stars=1000, exclude_forks=True, exclude_archived=True,
-        repo_topics=["cli"], exclude_junk=True,
+        repo_topics=["cli"], exclude_junk=True, help_wanted="off",
     )
     assert signal.source == "github"
     assert signal.type is SignalType.TREND
@@ -306,7 +306,7 @@ def test_github_source_uses_the_configured_windows_by_default(monkeypatch):
         language="go", per_page=15, created_within_days=90, pushed_within_days=14,
         min_stars=100, max_stars=5000, exclude_forks=False, exclude_archived=True,
         repo_topics=["cli", "ai"],  # normalised; the invalid one is dropped
-        exclude_junk=True,
+        exclude_junk=True, help_wanted="off",
     )
 
 

@@ -1,7 +1,10 @@
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings
+
+
+MIN_ADMIN_TOKEN_LENGTH = 24
 
 
 class Settings(BaseSettings):
@@ -25,6 +28,16 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def check_admin_token(self) -> "Settings":
+        # Set from outside the API (a short token is guessable), so refuse it.
+        if self.admin_token and len(self.admin_token) < MIN_ADMIN_TOKEN_LENGTH:
+            raise ValueError(
+                f"ADMIN_TOKEN must have at least {MIN_ADMIN_TOKEN_LENGTH} characters; generate "
+                'one with: python -c "import secrets; print(secrets.token_urlsafe(32))"'
+            )
+        return self
+
+    @model_validator(mode="after")
     def check_github_star_range(self) -> "Settings":
         if self.signals_github_max_stars and (
             self.signals_github_min_stars > self.signals_github_max_stars
@@ -36,6 +49,19 @@ class Settings(BaseSettings):
 
     # GitHub API
     github_token: str = ""
+
+    # Admin: protects the endpoints that spend GitHub quota (see api/security.py).
+    # Empty = those endpoints answer 503. Sent by the client in `X-Admin-Token`.
+    admin_token: str = ""
+    # Requests allowed per client IP in the window, wrong tokens included.
+    admin_rate_limit: int = Field(10, ge=1)
+    admin_rate_window_seconds: int = Field(600, ge=1)
+
+    # Free-space check (collector/free_space.py): a keyword checked within this many
+    # hours is answered from the stored result; "active" repositories were pushed
+    # within the last N days.
+    free_space_cache_hours: int = Field(24, ge=0)
+    free_space_active_days: int = Field(365, ge=1)
 
     # Gemini AI (optional)
     ai_enabled: bool = False
@@ -85,6 +111,11 @@ class Settings(BaseSettings):
     # many repositories have no topics at all, so each extra topic can shrink the
     # results a lot (an empty search is logged as a warning). Empty = no topic filter.
     signals_github_topics: str = ""
+    # Keep only repositories with open issues labelled `help wanted` and/or `good first
+    # issue` (GitHub's help-wanted-issues / good-first-issues qualifiers, which count
+    # only labels with exactly those names): off | help-wanted | good-first-issue | both
+    # (both = AND).
+    signals_github_help_wanted: Literal["off", "help-wanted", "good-first-issue", "both"] = "off"
     # Cleaning of the results. Junk = awesome-lists, courses/tutorials, dotfiles,
     # mirrors and templates (name/topic heuristics); JUNK_WORDS adds your own words
     # (comma-separated, matched against repository names and topics).

@@ -39,6 +39,13 @@ def parse_repo_topics(value: "str | Sequence[str] | None") -> list[str]:
     return topics
 
 
+HELP_WANTED_QUALIFIERS = {
+    "off": "",
+    "help-wanted": " help-wanted-issues:>0",
+    "good-first-issue": " good-first-issues:>0",
+    "both": " help-wanted-issues:>0 good-first-issues:>0",
+}
+MAX_KEYWORD_LENGTH = 60
 _PLAIN_LABEL_RE = re.compile(r"^[A-Za-z0-9_-]+$")  # needs no quotes in a query
 _UNSAFE_LABEL_CHARS_RE = re.compile(r'["\\\x00-\x1f\x7f]')
 
@@ -59,6 +66,34 @@ def parse_labels(value: "str | Sequence[str] | None") -> list[str]:
         if label:
             labels.setdefault(label.lower(), label)
     return list(labels.values())
+
+
+def normalize_keyword(raw: object) -> str:
+    """A keyword safe to put between quotes in a search query.
+
+    Lower-cased, with quotes, backslashes, colons (qualifiers) and control
+    characters turned into spaces and runs of whitespace collapsed. Raises
+    `ValueError` for an empty or too long keyword.
+    """
+    cleaned = _UNSAFE_LABEL_CHARS_RE.sub(" ", str(raw or "")).replace(":", " ")
+    keyword = " ".join(cleaned.lower().split())
+    if not keyword:
+        raise ValueError("keyword must not be empty")
+    if len(keyword) > MAX_KEYWORD_LENGTH:
+        raise ValueError(f"keyword must have at most {MAX_KEYWORD_LENGTH} characters")
+    return keyword
+
+
+def build_keyword_query(keyword: str, *, active_since: Optional[date] = None) -> str:
+    """Repositories (forks left out) mentioning a keyword in name, description or topics.
+
+    With `active_since` only the repositories that are not archived and were
+    pushed after that date are counted: the ones still competing.
+    """
+    query = f'"{normalize_keyword(keyword)}" in:name,description,topics fork:false'
+    if active_since is not None:
+        query += f" archived:false pushed:>{active_since:%Y-%m-%d}"
+    return query
 
 
 def build_issue_search_query(
@@ -105,6 +140,7 @@ def build_search_query(
     exclude_archived: bool = False,
     repo_topics: Sequence[str] = (),
     exclude_junk: bool = False,
+    help_wanted: str = "off",
     today: Optional[date] = None,
 ) -> str:
     """GitHub search query for a language, optionally limited by repo age and stars.
@@ -125,7 +161,15 @@ def build_search_query(
     `template:false mirror:false`; the rest of the junk rules (awesome-lists,
     courses, dotfiles...) can't be expressed as qualifiers within the 256
     character limit and are applied to the results instead.
+
+    `help_wanted` keeps repositories with open issues labelled `help wanted`
+    (`help-wanted-issues:>0`) and/or `good first issue` (`good-first-issues:>0`);
+    "both" requires the two. GitHub counts only labels with exactly those names.
     """
+    if help_wanted not in HELP_WANTED_QUALIFIERS:
+        raise ValueError(
+            f"help_wanted must be one of {', '.join(HELP_WANTED_QUALIFIERS)}; got {help_wanted!r}"
+        )
     today = today or datetime.now(timezone.utc).date()
     if min_stars is None and max_stars is None:
         stars = "stars:>50"
@@ -141,6 +185,7 @@ def build_search_query(
         query += " template:false mirror:false"
     for topic in parse_repo_topics(repo_topics):
         query += f" topic:{topic}"
+    query += HELP_WANTED_QUALIFIERS[help_wanted]
     if created_within_days and created_within_days > 0:
         query += f" created:>{today - timedelta(days=created_within_days):%Y-%m-%d}"
     if pushed_within_days and pushed_within_days > 0:
@@ -223,6 +268,7 @@ class GitHubClient:
         exclude_archived: bool = False,
         repo_topics: Sequence[str] = (),
         exclude_junk: bool = False,
+        help_wanted: str = "off",
     ) -> dict:
         params = {
             "q": build_search_query(
@@ -235,12 +281,18 @@ class GitHubClient:
                 exclude_archived=exclude_archived,
                 repo_topics=repo_topics,
                 exclude_junk=exclude_junk,
+                help_wanted=help_wanted,
             ),
             "sort": "stars",
             "order": "desc",
             "per_page": min(per_page, 100),
             "page": page,
         }
+        return self._search("/search/repositories", params)
+
+    def search_repositories_by_query(self, query: str, per_page: int = 1) -> dict:
+        """A ready-made repository query, the most starred first."""
+        params = {"q": query, "sort": "stars", "order": "desc", "per_page": min(per_page, 100)}
         return self._search("/search/repositories", params)
 
     def search_issues(

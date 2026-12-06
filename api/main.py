@@ -5,7 +5,15 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from api.routers import collector, languages, market, repositories, reports, signals
+from api.routers import (
+    collector,
+    free_space,
+    languages,
+    market,
+    repositories,
+    reports,
+    signals,
+)
 from config.logger import setup_logging
 from config.settings import settings
 from db.session import engine
@@ -40,6 +48,7 @@ app.include_router(market.router)
 app.include_router(repositories.router)
 app.include_router(reports.router)
 app.include_router(signals.router)
+app.include_router(free_space.router)
 app.include_router(collector.router)
 
 
