@@ -145,6 +145,14 @@ def collect_source(source: SignalSource, topics: Sequence[str], limit: int) -> d
             "Collected %d signals (%d snapshots) from %s",
             counts["stored"], counts["snapshots"], source.name,
         )
+        # Topics that failed while others worked: stored what came, but say so.
+        failures = list(getattr(source, "last_failures", None) or [])
+        if failures:
+            finish_run(
+                run_id, "partial", items=counts["stored"],
+                error=f"{len(failures)} of {len(topics)} topics failed: {failures[0]}",
+            )
+            return {**base, **counts, "failed_topics": failures}
         finish_run(run_id, "success", items=counts["stored"])
         return {**base, **counts}
     except Exception as exc:

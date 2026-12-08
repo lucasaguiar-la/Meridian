@@ -1,6 +1,7 @@
 import re
 import time
 import logging
+import threading
 from typing import Optional, Sequence
 from datetime import date, datetime, timedelta, timezone
 
@@ -15,6 +16,28 @@ GITHUB_API_BASE = "https://api.github.com"
 
 class RateLimitError(Exception):
     pass
+
+
+# GitHub's secondary limit (403 "You have exceeded a secondary rate limit") often
+# comes without Retry-After and with quota left. GitHub asks for at least a minute;
+# each new hit in a row doubles the wait, up to the cap.
+SECONDARY_LIMIT_WAIT_SECONDS = 60
+SECONDARY_LIMIT_MAX_WAIT_SECONDS = 300
+
+# Searches are paced across every client of the process (the collector runs jobs
+# in threads, each with its own client): one at a time, with a gap between them.
+_search_pace_lock = threading.Lock()
+_last_search_finished = 0.0  # time.monotonic() of the end of the last search
+
+
+def is_secondary_rate_limit(response: requests.Response) -> bool:
+    if response.status_code not in (403, 429):
+        return False
+    try:
+        message = str(response.json().get("message", ""))
+    except Exception:
+        message = str(getattr(response, "text", ""))
+    return "secondary rate limit" in message.lower()
 
 
 MAX_QUERY_LENGTH = 256  # GitHub rejects longer search queries
@@ -208,6 +231,7 @@ class GitHubClient:
         })
         if self._token:
             self._session.headers["Authorization"] = f"Bearer {self._token}"
+        self._secondary_strikes = 0  # secondary limits hit in a row
 
     def _get(self, path: str, params: Optional[dict] = None) -> dict | list:
         url = f"{GITHUB_API_BASE}{path}"
@@ -220,26 +244,42 @@ class GitHubClient:
         """Wait out a rate limit and raise `RateLimitError`; warn when running low.
 
         GitHub answers 403 or 429. The primary limit has `Remaining: 0` and a
-        reset time; the secondary one may only send `Retry-After`. A 403 with
-        neither is a permission problem and is left to `raise_for_status`.
+        reset time; the secondary one may send `Retry-After`, or only say
+        "secondary rate limit" in the body (then the wait backs off: 60 s, 120 s,
+        ... up to 300 s while hits come in a row). A 403 with none of these is a
+        permission problem and is left to `raise_for_status`.
         """
         headers = response.headers
         remaining = int(headers.get("X-RateLimit-Remaining", 1))
         reset_ts = int(headers.get("X-RateLimit-Reset", 0))
         retry_after = headers.get("Retry-After")
+        secondary = is_secondary_rate_limit(response)
 
         if response.status_code == 429 or (
-            response.status_code == 403 and (remaining == 0 or retry_after is not None)
+            response.status_code == 403
+            and (remaining == 0 or retry_after is not None or secondary)
         ):
             if retry_after is not None:
                 wait_seconds = int(retry_after)
             elif remaining == 0:
                 wait_seconds = max(reset_ts - int(time.time()), 0) + 5
+            elif secondary:
+                wait_seconds = min(
+                    SECONDARY_LIMIT_WAIT_SECONDS * 2**self._secondary_strikes,
+                    SECONDARY_LIMIT_MAX_WAIT_SECONDS,
+                )
             else:
                 wait_seconds = 60
-            logger.warning("GitHub rate limit reached. Waiting %d seconds.", wait_seconds)
+            if secondary:
+                self._secondary_strikes += 1
+            logger.warning(
+                "GitHub %srate limit reached. Waiting %d seconds.",
+                "secondary " if secondary else "", wait_seconds,
+            )
             time.sleep(wait_seconds)
             raise RateLimitError("Rate limit hit; caller should retry.")
+        if response.status_code < 400:
+            self._secondary_strikes = 0
 
         # Relative to the limit: the search API only allows 10 to 30 a minute.
         limit = int(headers.get("X-RateLimit-Limit", 0))
@@ -250,9 +290,27 @@ class GitHubClient:
     def _search(self, path: str, params: dict) -> dict:
         """A search call, retried once after a rate limit (`_get` already waited)."""
         try:
-            return self._get(path, params=params)
+            return self._paced_get(path, params)
         except RateLimitError:
-            return self._get(path, params=params)
+            return self._paced_get(path, params)
+
+    def _paced_get(self, path: str, params: dict) -> dict:
+        """`_get` for the search API, one at a time across the process.
+
+        GitHub's secondary limit trips on bursts of expensive searches (issue
+        search above all) even with quota left, and then blocks the token for
+        minutes. Waiting `github_search_min_interval_seconds` between the end of
+        one search and the start of the next keeps the bursts away.
+        """
+        global _last_search_finished
+        with _search_pace_lock:
+            wait = _last_search_finished + settings.github_search_min_interval_seconds - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                return self._get(path, params=params)
+            finally:
+                _last_search_finished = time.monotonic()
 
     def search_repositories(
         self,

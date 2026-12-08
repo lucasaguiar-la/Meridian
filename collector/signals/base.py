@@ -78,10 +78,13 @@ class SignalSource(ABC):
     def fetch(self, topics: Sequence[str], limit_per_topic: int) -> list[Signal]:
         """Fetch every topic, isolating failures per topic.
 
-        Raises SourceError only when every topic failed.
+        Raises SourceError only when every topic failed. The topics that failed
+        are kept in `last_failures` ("topic: error"), so a run that lost some of
+        them can be reported as partial instead of a plain success.
         """
         signals: list[Signal] = []
         failures: list[str] = []
+        self.last_failures = failures
         for topic in topics:
             try:
                 signals.extend(self.fetch_topic(topic, limit_per_topic))

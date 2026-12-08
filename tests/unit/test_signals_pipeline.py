@@ -123,3 +123,67 @@ def test_each_source_gets_its_own_run_record(isolated_run_tracker):
     assert (runs["signals:ok"].status, runs["signals:ok"].items_collected) == ("success", 1)
     assert runs["signals:bad"].status == "error" and "down" in runs["signals:bad"].error_message
     assert runs["signals:reddit"].status == "skipped"
+
+
+class _TopicSource(SignalSource):
+    """Uses the real fetch(): fails for the topics in `failing`."""
+
+    name = "topics"
+    signal_type = SignalType.PAIN
+
+    def __init__(self, failing):
+        self._failing = set(failing)
+
+    def fetch_topic(self, topic, limit):
+        if topic in self._failing:
+            raise RuntimeError("403 secondary rate limit")
+        return [_signal(url=f"https://x/{topic}", source=self.name, topic=topic)]
+
+
+def test_fetch_keeps_the_topics_that_failed():
+    source = _TopicSource(failing={"go"})
+    signals = source.fetch(["python", "go", "rust"], 5)
+    assert [s.topic for s in signals] == ["python", "rust"]
+    assert source.last_failures == ["go: 403 secondary rate limit"]
+
+    source.fetch(["python"], 5)  # a later run starts clean
+    assert source.last_failures == []
+
+
+def _collect_with_runs(source, topics, isolated_run_tracker):
+    from sqlalchemy import select
+
+    from db.models import CollectorRun
+
+    fake_store = lambda db, raw: {"fetched": len(raw), "stored": len(raw), "snapshots": len(raw)}  # noqa: E731
+    with patch.object(pipeline, "SessionLocal", return_value=MagicMock()), patch.object(
+        pipeline, "store_signals", side_effect=fake_store
+    ):
+        [result] = pipeline.collect_signals(sources=[source], topics=topics)
+    [run] = isolated_run_tracker().scalars(select(CollectorRun)).all()
+    return result, run
+
+
+def test_some_topics_failing_makes_the_run_partial(isolated_run_tracker):
+    """Production case: github_issues lost go and rust but the run said success."""
+    result, run = _collect_with_runs(
+        _TopicSource(failing={"go", "rust"}), ["python", "go", "rust"], isolated_run_tracker
+    )
+    assert result["stored"] == 1 and result["failed_topics"] == [
+        "go: 403 secondary rate limit", "rust: 403 secondary rate limit",
+    ]
+    assert (run.status, run.items_collected) == ("partial", 1)
+    assert run.error_message == "2 of 3 topics failed: go: 403 secondary rate limit"
+
+
+def test_every_topic_failing_is_still_an_error(isolated_run_tracker):
+    result, run = _collect_with_runs(
+        _TopicSource(failing={"python", "go"}), ["python", "go"], isolated_run_tracker
+    )
+    assert "error" in result and "failed_topics" not in result
+    assert run.status == "error"
+
+
+def test_no_failures_is_a_plain_success(isolated_run_tracker):
+    result, run = _collect_with_runs(_TopicSource(failing=()), ["python"], isolated_run_tracker)
+    assert "failed_topics" not in result and run.status == "success"

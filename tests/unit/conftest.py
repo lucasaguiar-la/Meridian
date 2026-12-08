@@ -31,3 +31,13 @@ def isolated_run_tracker(monkeypatch):
     monkeypatch.setattr(run_tracker, "SessionLocal", factory)
     yield factory
     engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def no_search_pacing(monkeypatch):
+    """Tests call the search API back to back; don't make them wait between calls."""
+    from collector import github_client
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "github_search_min_interval_seconds", 0.0)
+    monkeypatch.setattr(github_client, "_last_search_finished", 0.0)

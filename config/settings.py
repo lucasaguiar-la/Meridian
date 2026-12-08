@@ -49,6 +49,9 @@ class Settings(BaseSettings):
 
     # GitHub API
     github_token: str = ""
+    # Gap between two GitHub searches (any job, same process). Bursts of searches
+    # trip GitHub's secondary rate limit, which then blocks the token for minutes.
+    github_search_min_interval_seconds: float = Field(5.0, ge=0)
 
     # Admin: protects the endpoints that spend GitHub quota (see api/security.py).
     # Empty = those endpoints answer 503. Sent by the client in `X-Admin-Token`.

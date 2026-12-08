@@ -1,4 +1,7 @@
+import functools
 import logging
+import threading
+
 from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_MISSED
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -14,6 +17,31 @@ from config.settings import settings
 
 logger = logging.getLogger("meridian.scheduler")
 
+# The repository collection and the signals collection share the GitHub token.
+# APScheduler runs jobs in parallel threads and both fire on the same schedule,
+# so without this they burst searches together and trip GitHub's secondary limit.
+_github_jobs_lock = threading.Lock()
+
+
+def github_exclusive(fn):
+    """Run `fn` only when no other GitHub job is running (waits its turn)."""
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not _github_jobs_lock.acquire(blocking=False):
+            logger.info("%s waiting for another GitHub job to finish", fn.__name__)
+            _github_jobs_lock.acquire()
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _github_jobs_lock.release()
+
+    return wrapper
+
+
+collect_repositories = github_exclusive(run_full_collection)
+collect_signals_exclusive = github_exclusive(run_full_signal_collection)
+
 
 def _log_job_event(event) -> None:
     if event.code == EVENT_JOB_MISSED:
@@ -27,7 +55,7 @@ def start():
     scheduler.add_listener(_log_job_event, EVENT_JOB_ERROR | EVENT_JOB_MISSED)
 
     scheduler.add_job(
-        run_full_collection,
+        collect_repositories,
         trigger=IntervalTrigger(hours=settings.collect_interval_hours),
         id="full_collection",
         name="GitHub full collection",
@@ -47,7 +75,7 @@ def start():
     )
 
     scheduler.add_job(
-        run_full_signal_collection,
+        collect_signals_exclusive,
         trigger=IntervalTrigger(hours=settings.signals_collect_interval_hours),
         id="full_signal_collection",
         name="Signals collection (enabled sources)",
@@ -95,7 +123,7 @@ def start():
     # Run immediately on startup so the first collection doesn't wait
     logger.info("Running initial collection on startup...")
     try:
-        run_full_collection()
+        collect_repositories()
     except Exception as exc:
         logger.error("Initial collection failed: %s", exc)
 
@@ -107,7 +135,7 @@ def start():
 
     logger.info("Running initial signals collection on startup...")
     try:
-        run_full_signal_collection()
+        collect_signals_exclusive()
     except Exception as exc:
         logger.error("Initial signals collection failed: %s", exc)
 
