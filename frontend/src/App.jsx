@@ -6,6 +6,7 @@ import Trending from './pages/Trending'
 import Reports from './pages/Reports'
 import RepoDetail from './pages/RepoDetail'
 import Search from './pages/Search'
+import Signals from './pages/Signals'
 
 export default function App() {
   return (
@@ -15,6 +16,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/ranking/:language" element={<Ranking />} />
+          <Route path="/signals" element={<Signals />} />
           <Route path="/trending" element={<Trending />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/repo/:id" element={<RepoDetail />} />

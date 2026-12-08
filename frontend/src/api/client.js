@@ -60,3 +60,17 @@ export const generateReport = (reportType, language, allLanguages = false) =>
     language: language || null,
     all_languages: allLanguages,
   })
+
+// Sinais (trending de tópicos, repositórios em ascensão e dores)
+export const getSignalsTrending = (windowDays = 7, trendingOnly = false, limit = 30) =>
+  request('/signals/trending', {
+    window_days: windowDays,
+    trending_only: trendingOnly || undefined,
+    limit,
+  })
+
+export const getSignalsRising = (topic, windowDays = 7, limit = 30) =>
+  request('/signals/rising', { topic, window_days: windowDays, limit })
+
+export const getSignalsPains = (sort = 'thumbs_up', language, limit = 30, offset = 0) =>
+  request('/signals/pains', { sort, language, limit, offset })

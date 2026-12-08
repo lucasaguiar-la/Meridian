@@ -1,6 +1,6 @@
 from typing import Optional, Literal
 from fastapi import APIRouter, Depends, Query, HTTPException
-from sqlalchemy import select, func, text
+from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_db
@@ -83,12 +83,13 @@ def language_ranking(
 ):
     lang = language.lower()
 
-    if metric == "stars":
-        order_col = text("s.stars_count DESC NULLS LAST")
-    elif metric == "engagement":
-        order_col = text("s.engagement_score DESC NULLS LAST")
-    else:
-        order_col = text("s.stars_delta_30d DESC NULLS LAST")
+    sort_column = {
+        "stars": RepositorySnapshot.stars_count,
+        "engagement": RepositorySnapshot.engagement_score,
+        "growth": RepositorySnapshot.stars_delta_30d,
+    }[metric]
+    # Ties broken by id so pages stay stable between requests.
+    order_by = (sort_column.desc().nullslast(), Repository.id)
 
     # Latest snapshot per repository using a subquery
     latest_subq = (
@@ -112,7 +113,7 @@ def language_ranking(
             & (RepositorySnapshot.snapshot_date == latest_subq.c.max_date),
         )
         .where(func.lower(Repository.language) == lang)
-        .order_by(order_col)
+        .order_by(*order_by)
         .offset(offset)
         .limit(limit)
     )
