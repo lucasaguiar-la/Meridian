@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getCollectorStatus, getLanguages, getTrending } from '../api/client'
+import { getCollectorStatus, getLanguages, getSignalsTrending } from '../api/client'
 import LanguageBadge from '../components/LanguageBadge'
 import Spinner from '../components/Spinner'
-import StarsDelta from '../components/StarsDelta'
 
 function StatCard({ label, value, valueClass = 'text-paper' }) {
   return (
@@ -42,7 +41,9 @@ export default function Home() {
       .then((d) => setLanguages(d?.data ?? []))
       .finally(() => setLoading(false))
     getCollectorStatus().then(setCollector)
-    getTrending(undefined, 7, 5).then((d) => setTrending(d?.data ?? []))
+    getSignalsTrending(7, false, 5)
+      .then((d) => setTrending(d?.data ?? []))
+      .catch(() => {})
   }, [])
 
   const totalRepos = languages.reduce((sum, l) => sum + l.repository_count, 0)
@@ -60,14 +61,14 @@ export default function Home() {
           />
         </h1>
         <p className="text-soft text-base max-w-xl leading-relaxed">
-          Insights sobre repositórios do GitHub por linguagem. Rankings, tendências e métricas atualizadas automaticamente.
+          Um radar de tendências e dores do ecossistema dev. Sinais do GitHub, Hacker News, dev.to e Stack Overflow cruzados com a demanda do mercado de trabalho, para mostrar o que está crescendo e o que as pessoas pedem e ninguém resolveu.
         </p>
         <div className="flex gap-3 mt-6">
           <Link
-            to="/trending"
+            to="/signals"
             className="px-4 py-2 bg-lava text-white text-sm rounded-lg font-medium hover:bg-lava-hover transition-colors"
           >
-            Ver trending
+            Ver sinais
           </Link>
           <Link
             to="/search"
@@ -101,42 +102,67 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Trending this week */}
+      {/* Trending topics this week */}
       {trending.length > 0 && (
         <section>
           <div className="flex items-center justify-between mb-4">
             <p className="text-xs uppercase tracking-widest text-soft">
-              Em alta esta semana
+              Tópicos em alta esta semana
             </p>
             <Link
-              to="/trending"
+              to="/signals"
               className="text-xs text-soft hover:text-lava transition-colors"
             >
               Ver todos
             </Link>
           </div>
           <div className="space-y-2">
-            {trending.map((repo, i) => (
-              <Link
-                key={repo.repository_id}
-                to={`/repo/${repo.repository_id}`}
-                className="flex items-center gap-4 bg-card border border-edge rounded-xl px-5 py-3.5 hover:border-lava/40 hover:bg-raised transition-all"
-              >
-                <span className="text-xs font-mono text-soft w-4 shrink-0">
-                  {i + 1}
-                </span>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-paper truncate">
-                    {repo.full_name}
-                  </p>
-                </div>
-                <LanguageBadge language={repo.language} />
-                <span className="font-mono text-sm text-soft shrink-0">
-                  {repo.stars_count?.toLocaleString()}
-                </span>
-                <StarsDelta value={repo.stars_delta_7d} className="text-xs shrink-0" />
-              </Link>
-            ))}
+            {trending.map((topic, i) => {
+              // Best-scoring source's top signal, as an example of what drives the topic.
+              const lead = [...topic.sources].sort((a, b) => b.score - a.score)[0]
+              const score = Math.round(topic.score * 100)
+              return (
+                <Link
+                  key={topic.topic}
+                  to="/signals?tab=trending"
+                  className="flex items-center gap-4 bg-card border border-edge rounded-xl px-5 py-3.5 hover:border-lava/40 hover:bg-raised transition-all"
+                >
+                  <span className="text-xs font-mono text-soft w-4 shrink-0">
+                    {i + 1}
+                  </span>
+                  <LanguageBadge language={topic.topic} className="shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs text-soft truncate">
+                      {lead ? (
+                        <>
+                          <span className="font-mono">{lead.source}</span>
+                          {' · '}
+                          {lead.top_signal.title}
+                        </>
+                      ) : (
+                        '—'
+                      )}
+                    </p>
+                  </div>
+                  {topic.trending && (
+                    <span className="hidden sm:inline px-2 py-0.5 rounded text-xs font-medium bg-lava-dim text-lava border border-lava/30 shrink-0">
+                      trending
+                    </span>
+                  )}
+                  <span className="hidden sm:inline text-xs text-soft shrink-0">
+                    {topic.source_count} {topic.source_count === 1 ? 'fonte' : 'fontes'}
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="hidden sm:block h-1 w-16 bg-raised rounded-full overflow-hidden">
+                      <div className="h-full bg-lava rounded-full" style={{ width: `${score}%` }} />
+                    </div>
+                    <span className="font-mono text-sm text-paper tabular w-7 text-right">
+                      {score}
+                    </span>
+                  </div>
+                </Link>
+              )
+            })}
           </div>
         </section>
       )}
@@ -164,7 +190,7 @@ export default function Home() {
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-            {languages.map(({ language, repository_count, open_positions_count }) => (
+            {languages.map(({ language, repository_count, demand_score }) => (
               <Link
                 key={language}
                 to={`/ranking/${language}`}
@@ -178,11 +204,20 @@ export default function Home() {
                 </p>
                 <p className="text-xs text-soft mt-1.5">repos</p>
 
-                <div className="mt-3 pt-3 border-t border-edge">
+                <div
+                  className="mt-3 pt-3 border-t border-edge"
+                  title="Demanda no mercado de trabalho (0-100): percentil da stack entre as fontes de vagas, comparável entre linguagens"
+                >
                   <p className="font-mono text-sm font-semibold text-paper tabular leading-none">
-                    {open_positions_count != null ? open_positions_count.toLocaleString() : '—'}
+                    {demand_score != null ? Math.round(demand_score * 100) : '—'}
                   </p>
-                  <p className="text-xs text-soft mt-1">vagas abertas</p>
+                  <div className="h-1 w-full bg-raised rounded-full overflow-hidden mt-2">
+                    <div
+                      className="h-full bg-lava rounded-full"
+                      style={{ width: `${Math.round((demand_score ?? 0) * 100)}%` }}
+                    />
+                  </div>
+                  <p className="text-xs text-soft mt-1.5">demanda de mercado</p>
                 </div>
               </Link>
             ))}

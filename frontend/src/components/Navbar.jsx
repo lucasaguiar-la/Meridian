@@ -9,17 +9,22 @@ export default function Navbar() {
       <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
         <Link
           to="/"
-          className="flex items-center hover:opacity-80 transition-opacity"
+          className="flex items-center shrink-0 hover:opacity-80 transition-opacity"
           aria-label="Meridian - Home"
         >
           <img
             src="/logo/svg/horizontal/meridian-horizontal-reverse.svg"
             alt="Meridian"
-            className="h-8 w-auto"
+            className="hidden sm:block h-8 w-auto"
+          />
+          <img
+            src="/logo/svg/symbol/meridian-symbol-reverse.svg"
+            alt="Meridian"
+            className="sm:hidden h-7 w-auto"
           />
         </Link>
 
-        <nav className="flex items-center gap-6">
+        <nav className="flex items-center gap-4 sm:gap-6">
           <NavLink to="/" end className={linkClass}>Home</NavLink>
           <NavLink to="/signals" className={linkClass}>Sinais</NavLink>
           <NavLink to="/trending" className={linkClass}>Trending</NavLink>
