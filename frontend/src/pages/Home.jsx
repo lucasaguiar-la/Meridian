@@ -3,15 +3,22 @@ import { Link } from 'react-router-dom'
 import { getCollectorStatus, getLanguages, getSignalsTrending } from '../api/client'
 import LanguageBadge from '../components/LanguageBadge'
 import Spinner from '../components/Spinner'
+import SourceStatusPanel, { failingSources } from '../components/SourceStatusPanel'
 
-function StatCard({ label, value, valueClass = 'text-paper' }) {
+function StatCard({ label, value, valueClass = 'text-paper', href }) {
+  const Tag = href ? 'a' : 'div'
   return (
-    <div className="bg-card border border-edge rounded-xl px-5 py-4">
+    <Tag
+      href={href}
+      className={`block bg-card border border-edge rounded-xl px-5 py-4 ${
+        href ? 'hover:border-lava/40 hover:bg-raised transition-all' : ''
+      }`}
+    >
       <p className="text-xs text-soft mb-2 uppercase tracking-wider">{label}</p>
       <p className={`text-2xl font-mono font-bold tabular leading-none ${valueClass}`}>
         {value ?? '—'}
       </p>
-    </div>
+    </Tag>
   )
 }
 
@@ -22,12 +29,6 @@ function timeAgo(isoString) {
   if (diff < 3600) return `há ${Math.floor(diff / 60)} min`
   if (diff < 86400) return `há ${Math.floor(diff / 3600)} h`
   return `há ${Math.floor(diff / 86400)} dias`
-}
-
-const STATUS_CLASS = {
-  success: 'text-emerald-400',
-  error: 'text-lava',
-  running: 'text-amber-400',
 }
 
 export default function Home() {
@@ -47,7 +48,16 @@ export default function Home() {
   }, [])
 
   const totalRepos = languages.reduce((sum, l) => sum + l.repository_count, 0)
-  const lastRun = collector?.last_run
+  // Most recent finished run across every source (GitHub's last_run as fallback).
+  const lastFinished =
+    (collector?.sources ?? [])
+      .map((s) => s.last_run?.finished_at)
+      .filter(Boolean)
+      .sort()
+      .at(-1) ?? collector?.last_run?.finished_at
+  const sources = collector?.sources ?? []
+  const failing = failingSources(sources)
+  const activeSources = sources.filter((s) => s.enabled).length
 
   return (
     <div className="space-y-14">
@@ -92,12 +102,21 @@ export default function Home() {
           />
           <StatCard
             label="Última coleta"
-            value={timeAgo(lastRun?.finished_at)}
+            value={timeAgo(lastFinished)}
           />
           <StatCard
-            label="Status"
-            value={lastRun?.status ?? '—'}
-            valueClass={STATUS_CLASS[lastRun?.status] ?? 'text-soft'}
+            label="Fontes"
+            href="#fontes"
+            value={
+              activeSources === 0
+                ? '—'
+                : failing.length === 0
+                  ? `${activeSources} ok`
+                  : `${failing.length} com falha`
+            }
+            valueClass={
+              activeSources === 0 ? 'text-soft' : failing.length === 0 ? 'text-up' : 'text-lava'
+            }
           />
         </div>
       </section>
@@ -224,6 +243,21 @@ export default function Home() {
           </div>
         )}
       </section>
+
+      {/* Per-source collector status */}
+      {sources.length > 0 && (
+        <section id="fontes" className="scroll-mt-20">
+          <div className="flex items-baseline justify-between mb-6">
+            <p className="text-xs uppercase tracking-widest text-soft">Status das fontes</p>
+            <p className="text-xs text-soft">
+              {failing.length === 0
+                ? 'todas as fontes ativas em dia'
+                : `${failing.length} de ${activeSources} fontes ativas precisam de atenção`}
+            </p>
+          </div>
+          <SourceStatusPanel sources={sources} />
+        </section>
+      )}
     </div>
   )
 }

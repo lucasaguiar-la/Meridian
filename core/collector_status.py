@@ -50,6 +50,59 @@ def is_overdue(last_started_at: datetime, last_status: str, interval_hours: int,
     return now > last_started_at + interval + tolerance
 
 
+def configured_languages(cfg: Settings) -> list[str]:
+    return [lang.strip().lower() for lang in cfg.languages.split(",") if lang.strip()]
+
+
+def aggregate_status(statuses: list[str]) -> str:
+    """One status for a cycle made of several runs (GitHub runs once per language)."""
+    if not statuses:
+        return "never_run"
+    if "running" in statuses:
+        return "running"
+    unique = set(statuses)
+    if len(unique) == 1:
+        return statuses[0]
+    if unique & set(SUCCESS_STATUSES):
+        return "partial"  # some languages worked, others did not
+    return "error"
+
+
+def _latest_github_runs(db: Session, languages: list[str]) -> list[dict]:
+    """Latest run of each configured language, in the configured order."""
+    latest = (
+        select(CollectorRun.language, func.max(CollectorRun.started_at).label("started_at"))
+        .where(CollectorRun.source == "github", CollectorRun.language.in_(languages))
+        .group_by(CollectorRun.language)
+        .subquery()
+    )
+    rows = db.scalars(
+        select(CollectorRun)
+        .join(
+            latest,
+            (CollectorRun.language == latest.c.language)
+            & (CollectorRun.started_at == latest.c.started_at),
+        )
+        .where(CollectorRun.source == "github")
+        .order_by(CollectorRun.id.desc())
+    ).all()
+    by_language: dict[str, CollectorRun] = {}
+    for row in rows:
+        by_language.setdefault(row.language, row)  # ties on started_at: highest id wins
+    return [
+        {
+            "language": lang,
+            "status": by_language[lang].status,
+            "started_at": _aware(by_language[lang].started_at),
+            "finished_at": _aware(by_language[lang].finished_at),
+            "items_collected": by_language[lang].items_collected,
+            "error_message": by_language[lang].error_message,
+        }
+        for lang in languages
+        if lang in by_language
+    ]
+
+
 def get_sources_status(
     db: Session, now: Optional[datetime] = None, cfg: Optional[Settings] = None
 ) -> list[dict]:
@@ -57,6 +110,11 @@ def get_sources_status(
 
     The API and the collector are separate processes, so the next run is an
     estimate (last start + interval), not read from the scheduler itself.
+
+    GitHub runs once per language, so its entry also has `languages` (the
+    latest run of each configured language) and its `status` sums them up:
+    `partial` when some languages failed and others did not. Every other
+    source has `languages: None`.
     """
     now = now or datetime.now(timezone.utc)
     cfg = cfg or default_settings
@@ -87,6 +145,7 @@ def get_sources_status(
             "last_success_at": _aware(last_success_at),
             "next_run_estimate": None,
             "overdue": False,
+            "languages": None,
         }
         if last is not None:
             started_at = _aware(last.started_at)
@@ -103,5 +162,10 @@ def get_sources_status(
                 next_run_estimate=started_at + timedelta(hours=interval_hours),
                 overdue=enabled and is_overdue(started_at, last.status, interval_hours, now),
             )
+        if source == "github" and last is not None:
+            runs = _latest_github_runs(db, configured_languages(cfg))
+            entry["languages"] = runs
+            if runs:
+                entry["status"] = aggregate_status([r["status"] for r in runs])
         result.append(entry)
     return result

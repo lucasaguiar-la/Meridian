@@ -104,3 +104,45 @@ def test_endpoint_without_runs(db_session):
     result = collector_status(db=db_session)
     assert result["last_run"] is None and result["status"] == "never_run"
     assert len(result["sources"]) == 9
+
+
+def test_github_breaks_down_by_language(db_session):
+    cfg = _cfg(languages="python,go,rust")
+    _run(db_session, 1, "github", 7, "error", language="python", error_message="old")
+    _run(db_session, 2, "github", 1.2, "success", language="python", items_collected=100)
+    _run(db_session, 3, "github", 1.1, "error", language="go", error_message="403")
+    _run(db_session, 4, "github", 1.0, "success", language="java")  # no longer configured
+
+    entry = _by_source(get_sources_status(db_session, now=NOW, cfg=cfg))["github"]
+    langs = {r["language"]: r for r in entry["languages"]}
+    assert list(langs) == ["python", "go"]  # configured order; rust never ran
+    assert langs["python"]["status"] == "success" and langs["python"]["items_collected"] == 100
+    assert langs["go"]["error_message"] == "403"
+    # The latest row alone (java/go) would read as success/error; the cycle is partial.
+    assert entry["status"] == "partial"
+    assert entry["last_run"]["language"] == "java"
+
+
+def test_github_status_when_every_language_agrees(db_session):
+    cfg = _cfg(languages="python,go")
+    _run(db_session, 1, "github", 1.1, "error", language="python")
+    _run(db_session, 2, "github", 1.0, "error", language="go")
+    assert _by_source(get_sources_status(db_session, now=NOW, cfg=cfg))["github"]["status"] == "error"
+
+
+def test_other_sources_have_no_language_breakdown(db_session):
+    _run(db_session, 1, "signals:github", 1, "success")
+    entries = _by_source(get_sources_status(db_session, now=NOW, cfg=_cfg()))
+    assert entries["signals:github"]["languages"] is None
+    assert entries["github"]["languages"] is None  # never ran
+
+
+def test_aggregate_status():
+    from core.collector_status import aggregate_status
+
+    assert aggregate_status([]) == "never_run"
+    assert aggregate_status(["success", "success"]) == "success"
+    assert aggregate_status(["success", "error"]) == "partial"
+    assert aggregate_status(["partial", "error"]) == "partial"
+    assert aggregate_status(["error", "skipped"]) == "error"
+    assert aggregate_status(["success", "running"]) == "running"
