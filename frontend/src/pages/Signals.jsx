@@ -248,12 +248,14 @@ function TrendingTab({ languages }) {
   const [windowDays, setWindowDays] = useState(7)
   const [onlyTrending, setOnlyTrending] = useState(false)
   const [language, setLanguage] = useState('')
+  const [category, setCategory] = useState('')
   const { data, loading, error, retry } = useFetch(
-    () => getSignalsTrending(windowDays, onlyTrending, 30, language || undefined),
-    [windowDays, onlyTrending, language],
+    () => getSignalsTrending(windowDays, onlyTrending, 30, language || undefined, category || undefined),
+    [windowDays, onlyTrending, language, category],
   )
 
   const topics = data?.data ?? []
+  const categories = data?.categories ?? []
   const skipped = data?.sources_skipped ?? []
   const awaiting = data?.awaiting_history ?? []
 
@@ -278,6 +280,34 @@ function TrendingTab({ languages }) {
           Só trending
         </label>
       </Toolbar>
+
+      {(categories.length > 0 || category) && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-soft mr-1">Categoria</span>
+          <button
+            onClick={() => setCategory('')}
+            className={`px-2 py-0.5 rounded border transition-all ${
+              !category ? 'bg-lava text-white border-lava' : 'bg-raised border-edge text-soft hover:text-paper'
+            }`}
+          >
+            todas
+          </button>
+          {categories.map((c) => (
+            <button
+              key={c.theme}
+              onClick={() => setCategory(c.theme === category ? '' : c.theme)}
+              className={`px-2 py-0.5 rounded border transition-all ${
+                c.theme === category
+                  ? 'bg-lava text-white border-lava'
+                  : 'bg-raised border-edge text-soft hover:text-paper'
+              }`}
+              title={`${c.signal_count} sinais`}
+            >
+              {c.theme} <span className="font-mono opacity-70">{c.signal_count}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {loading ? (
         <Loading />

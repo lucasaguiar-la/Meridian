@@ -93,6 +93,24 @@ def _clean(tag: str) -> str:
     return "-".join(str(tag).strip().lower().replace("_", " ").split())
 
 
+def normalize_theme(tag: str) -> str:
+    """The canonical spelling of a tag (synonyms merged), without any filtering."""
+    cleaned = _clean(tag)
+    return SYNONYMS.get(cleaned, cleaned)
+
+
+def theme_categories(value: Optional[str] = None) -> tuple[str, ...]:
+    """The configured categories (default: `SIGNALS_THEME_CATEGORIES`), canonical.
+
+    Categories are themes too broad to rank. The list is read in the same
+    spelling as themes, so `k8s` or `Machine Learning` work as written.
+    """
+    from config.settings import settings
+
+    raw = settings.signals_theme_categories if value is None else value
+    return tuple(dict.fromkeys(t for t in (normalize_theme(v) for v in raw.split(",")) if t))
+
+
 def extract_themes(
     tags: Iterable[str], languages: Optional[Iterable[str]] = None
 ) -> tuple[str, ...]:

@@ -20,6 +20,7 @@ from api.schemas.signal import (
     SignalListOut,
     SignalOut,
     SignalSourceOut,
+    TrendingCategoryOut,
     TrendingOut,
 )
 from collector.signals.base import SignalType
@@ -30,6 +31,7 @@ from collector.signals.registry import (
     non_analytics_sources,
 )
 from collector.signals.sources.github_issues import GitHubIssuesSource, repository_of
+from collector.signals.themes import normalize_theme, theme_categories
 from config.settings import settings
 from core.market_demand import compute_demand, market_config_from_settings
 from core.signal_growth import week_start, weekly_growth
@@ -207,6 +209,9 @@ def trending_topics(
     language: Optional[str] = Query(
         None, description="Only signals found under this language, e.g. python"
     ),
+    category: Optional[str] = Query(
+        None, description="Only signals carrying this category theme, e.g. ai (see `categories`)"
+    ),
     db: Session = Depends(get_db),
 ) -> TrendingOut:
     """Themes ranked across sources, optionally within one language.
@@ -221,11 +226,19 @@ def trending_topics(
     gained per day (not total stars), and repositories with fewer than two
     snapshots are reported in `awaiting_history`. Sources whose signals have no
     themes (Hacker News, Reddit) don't take part.
+
+    Themes too broad to rank (`SIGNALS_THEME_CATEGORIES`: ai, devops, security...)
+    are left out of the ranking and returned in `categories` with their signal
+    count, to be used as a filter: `category=ai` ranks the themes of the signals
+    that carry `ai`.
     """
     now = datetime.now(timezone.utc)
     since = now.date() - timedelta(days=window_days - 1)
     cumulative = set(cumulative_sources())
     language = language.strip().lower() if language and language.strip() else None
+    category = normalize_theme(category) if category and category.strip() else None
+    categories = set(theme_categories())
+    unranked = categories | ({category} if category else set())
 
     # Each (signal, language) is ranked by its latest snapshot in the window,
     # except for cumulative metrics (GitHub stars): those are ranked by growth
@@ -235,6 +248,7 @@ def trending_topics(
     points: dict[tuple[int, str], SignalPoint] = {}
     languages_by_theme: dict[str, Counter] = {}
     awaiting: Counter = Counter()
+    category_signals: dict[str, set[int]] = {}
     for entry in window_series(
         db,
         since,
@@ -245,6 +259,13 @@ def trending_topics(
         row = entry["latest"]
         if not row.themes:
             continue
+        for theme in categories.intersection(row.themes):
+            category_signals.setdefault(theme, set()).add(row.signal_id)
+        if category and category not in row.themes:
+            continue
+        ranked_themes = [theme for theme in row.themes if theme not in unranked]
+        if not ranked_themes:
+            continue
         rank_value = None
         if row.source in cumulative:
             speed = velocity_per_day(entry["points"], settings.signals_velocity_min_days)
@@ -252,7 +273,7 @@ def trending_topics(
                 awaiting[row.source] += 1
                 continue
             rank_value = speed["per_day"]
-        for theme in row.themes:
+        for theme in ranked_themes:
             languages_by_theme.setdefault(theme, Counter())[row.topic] += 1
             point = SignalPoint(
                 signal_id=row.signal_id,
@@ -296,6 +317,11 @@ def trending_topics(
     return TrendingOut(
         window_days=window_days,
         language=language,
+        category=category,
+        categories=[
+            TrendingCategoryOut(theme=theme, signal_count=len(ids))
+            for theme, ids in sorted(category_signals.items(), key=lambda c: (-len(c[1]), c[0]))
+        ],
         generated_at=now,
         demand_weight=settings.signals_demand_weight,
         sources_scored=result["sources_scored"],

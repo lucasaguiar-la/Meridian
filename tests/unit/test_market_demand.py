@@ -227,7 +227,7 @@ def test_trending_themes_get_no_demand_score(db_session):
     db_session.commit()
 
     out = trending_topics(
-        window_days=7, limit=20, trending_only=False, signal_type=None, language=None, db=db_session
+        window_days=7, limit=20, trending_only=False, signal_type=None, language=None, category=None, db=db_session
     )
     [llm] = out.data
     assert llm.theme == "llm" and llm.languages == ["python", "rust"]

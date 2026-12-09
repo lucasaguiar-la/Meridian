@@ -116,6 +116,11 @@ class TrendingTopicOut(BaseModel):
     sources: list[TrendingSourceOut]
 
 
+class TrendingCategoryOut(BaseModel):
+    theme: str
+    signal_count: int  # distinct signals carrying it in the window (and language, if filtered)
+
+
 class TrendingSkippedSourceOut(BaseModel):
     source: str
     reason: str
@@ -153,6 +158,9 @@ class RisingOut(BaseModel):
 class TrendingOut(BaseModel):
     window_days: int
     language: Optional[str] = None  # the language filter, when one was given
+    category: Optional[str] = None  # the category filter, when one was given
+    # Themes too broad to rank (SIGNALS_THEME_CATEGORIES): offered as filters instead.
+    categories: list[TrendingCategoryOut] = []
     generated_at: datetime
     demand_weight: float
     sources_scored: list[str]

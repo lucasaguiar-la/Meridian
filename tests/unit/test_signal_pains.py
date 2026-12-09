@@ -97,7 +97,7 @@ def test_issues_stay_out_of_trending_growth_and_rising(db_session):
 
     def trending():
         out = trending_topics(
-            window_days=7, limit=20, trending_only=False, signal_type=None, language=None, db=db_session
+            window_days=7, limit=20, trending_only=False, signal_type=None, language=None, category=None, db=db_session
         )
         return out.sources_scored, [(t.theme, t.signal_score) for t in out.data]
 

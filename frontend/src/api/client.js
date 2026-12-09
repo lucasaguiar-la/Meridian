@@ -62,12 +62,19 @@ export const generateReport = (reportType, language, allLanguages = false) =>
   })
 
 // Sinais (trending de temas, repositórios em ascensão e dores)
-export const getSignalsTrending = (windowDays = 7, trendingOnly = false, limit = 30, language) =>
+export const getSignalsTrending = (
+  windowDays = 7,
+  trendingOnly = false,
+  limit = 30,
+  language,
+  category,
+) =>
   request('/signals/trending', {
     window_days: windowDays,
     trending_only: trendingOnly || undefined,
     limit,
     language,
+    category,
   })
 
 export const getSignalsRising = (topic, windowDays = 7, limit = 30) =>

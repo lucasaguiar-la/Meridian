@@ -159,6 +159,13 @@ class Settings(BaseSettings):
     # Share of the market demand score in a topic's final score. Demand favours
     # already-popular stacks, so it stays low and capped; it never decides "trending".
     signals_demand_weight: float = Field(0.15, ge=0.0, le=0.5)
+    # Themes so broad that they would dominate the trending ranking (ai, devops...).
+    # They are not ranked: /signals/trending lists them as filters (`category`).
+    # Comma-separated, plain str like `languages`.
+    signals_theme_categories: str = (
+        "ai,devops,security,testing,performance,architecture,backend,frontend,mobile,"
+        "database,cloud,data,web,automation,developer-tools,cli,macos,windows,linux"
+    )
     stackoverflow_window_days: int = 7
     hackernews_window_days: int = 7
     devto_window_days: int = 7

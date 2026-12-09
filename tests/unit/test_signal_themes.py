@@ -10,6 +10,7 @@ from collector.signals.themes import (
     KNOWN_LANGUAGE_TAGS,
     SYNONYMS,
     extract_themes,
+    theme_categories,
 )
 from db.models import SignalRecord, SignalSnapshot
 
@@ -130,10 +131,10 @@ def _seed(db, first_id, source, language, themes, metrics, *, earlier=False):
     db.commit()
 
 
-def _trending(db, language=None, trending_only=False):
+def _trending(db, language=None, trending_only=False, category=None):
     return trending_topics(
         window_days=7, limit=20, trending_only=trending_only, signal_type=None,
-        language=language, db=db,
+        language=language, category=category, db=db,
     )
 
 
@@ -141,14 +142,14 @@ def test_trending_groups_signals_by_theme_across_languages(db_session):
     # `llm` is backed by a Python repository set and a Go article set: two sources, two languages.
     _seed(db_session, 1, "github", "python", ["llm"], [90, 80, 70, 60, 50], earlier=True)
     _seed(db_session, 100, "devto", "go", ["llm"], [90, 80, 70, 60, 50])
-    _seed(db_session, 200, "devto", "go", ["cli"], [9, 8, 7, 6, 5])
+    _seed(db_session, 200, "devto", "go", ["fastapi"], [9, 8, 7, 6, 5])
 
     out = _trending(db_session)
     by_theme = {t.theme: t for t in out.data}
-    assert set(by_theme) == {"llm", "cli"}
+    assert set(by_theme) == {"llm", "fastapi"}
     assert by_theme["llm"].languages == ["go", "python"]
     assert by_theme["llm"].source_count == 2 and by_theme["llm"].trending
-    assert by_theme["cli"].languages == ["go"]
+    assert by_theme["fastapi"].languages == ["go"]
     assert [t.theme for t in _trending(db_session, trending_only=True).data] == ["llm"]
 
 
@@ -168,7 +169,7 @@ def test_one_signal_counts_once_per_theme_and_once_across_languages(db_session):
 
 def test_language_filter_keeps_only_that_languages_signals(db_session):
     _seed(db_session, 1, "devto", "python", ["llm"], [50, 40, 30, 20, 10])
-    _seed(db_session, 100, "devto", "go", ["cli"], [50, 40, 30, 20, 10])
+    _seed(db_session, 100, "devto", "go", ["fastapi"], [50, 40, 30, 20, 10])
 
     out = _trending(db_session, language=" Python ")
     assert out.language == "python"
@@ -180,3 +181,56 @@ def test_signals_without_themes_stay_out_of_the_theme_ranking(db_session):
     _seed(db_session, 1, "hackernews", "python", [], [50, 40, 30, 20, 10])
     out = _trending(db_session)
     assert out.data == [] and out.sources_scored == []
+
+
+# --- categories -------------------------------------------------------------------
+
+def test_categories_are_read_in_the_spelling_of_themes():
+    assert theme_categories("AI, k8s, Machine Learning, ai, ") == (
+        "ai", "kubernetes", "machine-learning",
+    )
+    assert theme_categories("") == ()
+
+
+def test_default_categories_are_themes_that_survive_normalization():
+    for category in theme_categories():
+        assert extract_themes([category], languages=[]) == (category,)
+
+
+def test_categories_are_not_ranked_but_offered_as_filters(db_session):
+    _seed(db_session, 1, "devto", "python", ["ai", "llm"], [50, 40, 30, 20, 10])
+    _seed(db_session, 100, "devto", "go", ["devops", "kubernetes"], [50, 40, 30, 20, 10])
+    _seed(db_session, 200, "devto", "go", ["devops"], [5, 4, 3, 2, 1])  # only a category
+
+    out = _trending(db_session)
+    assert {t.theme for t in out.data} == {"llm", "kubernetes"}
+    assert [(c.theme, c.signal_count) for c in out.categories] == [("devops", 10), ("ai", 5)]
+    assert out.category is None
+
+
+def test_category_filter_ranks_the_themes_of_its_signals(db_session):
+    _seed(db_session, 1, "devto", "python", ["ai", "llm"], [50, 40, 30, 20, 10])
+    _seed(db_session, 100, "devto", "go", ["devops", "kubernetes"], [50, 40, 30, 20, 10])
+
+    out = _trending(db_session, category=" AI ")
+    assert out.category == "ai"
+    assert [t.theme for t in out.data] == ["llm"]  # the category itself is not a result
+    assert [(c.theme, c.signal_count) for c in out.categories] == [("ai", 5), ("devops", 5)]  # tie: by name
+    assert _trending(db_session, category="ai", language="go").data == []
+
+
+def test_category_counts_follow_the_language_filter(db_session):
+    _seed(db_session, 1, "devto", "python", ["ai", "llm"], [50, 40, 30, 20, 10])
+    _seed(db_session, 100, "devto", "go", ["ai", "cli-tools"], [50, 40])
+    out = _trending(db_session, language="go")
+    assert [(c.theme, c.signal_count) for c in out.categories] == [("ai", 2)]
+
+
+def test_configured_categories_replace_the_default(db_session, monkeypatch):
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "signals_theme_categories", "llm")
+    _seed(db_session, 1, "devto", "python", ["ai", "llm"], [50, 40, 30, 20, 10])
+    out = _trending(db_session)
+    assert [t.theme for t in out.data] == ["ai"]
+    assert [c.theme for c in out.categories] == ["llm"]
