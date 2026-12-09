@@ -14,9 +14,10 @@ tag goes through `extract_themes`:
 4. a generic tag (`webdev`, `beginners`, `opensource`...) is dropped
    (`GENERIC_THEMES`): it says nothing about what the item is.
 
-Hacker News stories have no tags, and the other sources' tags are not themes
-(a subreddit, an issue label such as `enhancement`), so their signals carry no
-themes.
+Hacker News stories have no tags: their themes come from matching the title
+against the themes above (`theme_matching.py`). The other sources' tags are not
+themes (a subreddit, an issue label such as `enhancement`), so those signals carry
+no themes.
 """
 from typing import Iterable, Optional
 
@@ -55,7 +56,7 @@ GENERIC_THEMES = frozenset(
 # canonical theme -> the other ways the sources write it (already hyphenated).
 _SYNONYM_GROUPS: dict[str, tuple[str, ...]] = {
     "ai": ("artificial-intelligence",),
-    "ai-agents": ("ai-agent", "agents", "agent", "agentic-ai", "agentic"),
+    "ai-agents": ("ai-agent", "agents", "agent", "agentic-ai", "agentic", "aiagents"),
     "coding-agents": ("coding-agent", "ai-coding-agent", "ai-coding-agents"),
     "multi-agent": ("multi-agents", "multiagent"),
     "llm": ("llms", "large-language-model", "large-language-models"),
@@ -73,10 +74,10 @@ _SYNONYM_GROUPS: dict[str, tuple[str, ...]] = {
     "developer-tools": ("devtools", "dev-tools", "developer-tool"),
     "cli": ("command-line", "command-line-tool", "command-line-tools", "cli-tool", "cli-app"),
     "gamedev": ("game-dev", "game-development"),
-    "react": ("reactjs", "react-js"),
-    "nodejs": ("node", "node-js"),
-    "vue": ("vuejs", "vue-js"),
-    "nextjs": ("next-js",),
+    "react": ("reactjs", "react-js", "react.js"),
+    "nodejs": ("node", "node-js", "node.js"),
+    "vue": ("vuejs", "vue-js", "vue.js"),
+    "nextjs": ("next-js", "next.js"),
     "postgresql": ("postgres",),
     "webassembly": ("wasm", "web-assembly"),
     "electron": ("electronjs",),
@@ -99,16 +100,19 @@ def normalize_theme(tag: str) -> str:
     return SYNONYMS.get(cleaned, cleaned)
 
 
+def parse_theme_list(value: str) -> tuple[str, ...]:
+    """A comma-separated setting read in the spelling of themes: `k8s`, `Machine Learning`."""
+    return tuple(dict.fromkeys(t for t in (normalize_theme(v) for v in value.split(",")) if t))
+
+
 def theme_categories(value: Optional[str] = None) -> tuple[str, ...]:
     """The configured categories (default: `SIGNALS_THEME_CATEGORIES`), canonical.
 
-    Categories are themes too broad to rank. The list is read in the same
-    spelling as themes, so `k8s` or `Machine Learning` work as written.
+    Categories are themes too broad to rank.
     """
     from config.settings import settings
 
-    raw = settings.signals_theme_categories if value is None else value
-    return tuple(dict.fromkeys(t for t in (normalize_theme(v) for v in raw.split(",")) if t))
+    return parse_theme_list(settings.signals_theme_categories if value is None else value)
 
 
 def extract_themes(

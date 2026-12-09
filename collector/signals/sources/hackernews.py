@@ -1,5 +1,7 @@
 import re
 import time
+from datetime import datetime, timedelta, timezone
+from typing import Callable, Optional
 
 import requests
 
@@ -10,11 +12,39 @@ from collector.signals.base import (
     SignalSource,
     SignalType,
     from_timestamp,
+    logger,
 )
+from collector.signals.theme_matching import ThemeMatcher
+from collector.signals.themes import parse_theme_list
 from config.settings import settings
 
 API_URL = "https://hn.algolia.com/api/v1/search"
 ITEM_URL = "https://news.ycombinator.com/item?id={}"
+
+# The vocabulary a title is matched against: the themes of recently collected signals.
+VOCABULARY_DAYS = 30
+
+
+def _load_vocabulary(min_signals: int) -> set[str]:
+    """Themes of the other sources, from the database; empty (with a warning) if it fails."""
+    from db.session import SessionLocal
+    from db.signal_queries import theme_vocabulary
+
+    db = None
+    try:
+        db = SessionLocal()
+        return theme_vocabulary(
+            db,
+            exclude_source=HackerNewsSource.name,
+            since=datetime.now(timezone.utc) - timedelta(days=VOCABULARY_DAYS),
+            min_signals=min_signals,
+        )
+    except Exception as exc:
+        logger.warning("Could not load the theme vocabulary for Hacker News titles: %s", exc)
+        return set()
+    finally:
+        if db is not None:
+            db.close()
 
 
 def title_matches(title: str, topic: str) -> bool:
@@ -33,20 +63,46 @@ def title_matches(title: str, topic: str) -> bool:
 
 
 class HackerNewsSource(SignalSource):
-    """Trend: the most discussed Hacker News stories about a language (Algolia search API)."""
+    """Trend: the most discussed Hacker News stories about a language (Algolia search API).
+
+    Stories have no tags, so their themes are the known themes (those of the other
+    sources) found as whole words in the title; see `theme_matching.py`.
+    """
 
     name = "hackernews"
     signal_type = SignalType.TREND
-    no_themes_reason = "Hacker News stories have no tags"
 
-    def __init__(self, window_days: int | None = None) -> None:
+    def __init__(
+        self,
+        window_days: int | None = None,
+        vocabulary_loader: Optional[Callable[[int], set[str]]] = None,
+        vocabulary_min_signals: Optional[int] = None,
+        ambiguous_terms: Optional[str] = None,
+    ) -> None:
         self._window_days = (
             settings.hackernews_window_days if window_days is None else window_days
         )
+        self._vocabulary_loader = vocabulary_loader or _load_vocabulary
+        self._vocabulary_min_signals = (
+            settings.signals_hackernews_vocab_min_signals
+            if vocabulary_min_signals is None
+            else vocabulary_min_signals
+        )
+        self._ambiguous_terms = parse_theme_list(
+            settings.signals_theme_ambiguous_terms if ambiguous_terms is None else ambiguous_terms
+        )
+        self._matcher: Optional[ThemeMatcher] = None
         self._session = requests.Session()
         self._session.headers.update(
             {"Accept": "application/json", "User-Agent": USER_AGENT}
         )
+
+    def _theme_matcher(self) -> ThemeMatcher:
+        # Built once per instance (one collection cycle): the vocabulary is a query.
+        if self._matcher is None:
+            vocabulary = self._vocabulary_loader(self._vocabulary_min_signals)
+            self._matcher = ThemeMatcher(vocabulary, ignore=self._ambiguous_terms)
+        return self._matcher
 
     def fetch_topic(self, topic: str, limit: int) -> list[Signal]:
         keyword = LANGUAGE_KEYWORD_OVERRIDES.get(topic, topic)
@@ -78,6 +134,7 @@ class HackerNewsSource(SignalSource):
                     # Always the discussion page: `url` is empty for Ask HN.
                     url=ITEM_URL.format(hit["objectID"]),
                     tags=(topic,),
+                    themes=self._theme_matcher().match(title),
                     metric=int(hit.get("points") or 0),
                     metric_label="points",
                     topic=topic,

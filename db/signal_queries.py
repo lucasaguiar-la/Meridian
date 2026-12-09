@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import Optional
 
@@ -103,3 +104,22 @@ def list_pains(
         order.insert(0, (reactions + func.coalesce(SignalRecord.comments_count, 0)).desc())
     rows = db.scalars(stmt.order_by(*order).limit(limit).offset(offset)).all()
     return list(rows), total, last
+
+
+def theme_vocabulary(
+    db: Session, *, exclude_source: str, since: datetime, min_signals: int
+) -> set[str]:
+    """The themes carried by at least `min_signals` signals collected since `since`.
+
+    Signals of `exclude_source` are left out: a source's own guesses must not feed
+    the vocabulary it is matched against.
+    """
+    counts: Counter = Counter()
+    rows = db.scalars(
+        select(SignalRecord.themes).where(
+            SignalRecord.source != exclude_source, SignalRecord.collected_at >= since
+        )
+    )
+    for themes in rows:
+        counts.update(set(themes or []))
+    return {theme for theme, n in counts.items() if n >= min_signals}

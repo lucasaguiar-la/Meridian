@@ -41,3 +41,11 @@ def no_search_pacing(monkeypatch):
 
     monkeypatch.setattr(settings, "github_search_min_interval_seconds", 0.0)
     monkeypatch.setattr(github_client, "_last_search_finished", 0.0)
+
+
+@pytest.fixture(autouse=True)
+def no_hackernews_vocabulary_query(monkeypatch):
+    """The Hacker News source reads its theme vocabulary from the database; tests inject it."""
+    from collector.signals.sources import hackernews
+
+    monkeypatch.setattr(hackernews, "_load_vocabulary", lambda min_signals: set())

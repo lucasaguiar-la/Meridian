@@ -229,8 +229,8 @@ def trending_topics(
     percentiles are those of the language. For GitHub the percentile ranks stars
     gained per day (not total stars), and repositories with fewer than two
     snapshots are reported in `awaiting_history`. Sources whose signals have no
-    themes (Hacker News, Reddit) don't take part, and `sources_without_themes`
-    says which ones were left out and why.
+    themes (Reddit) don't take part, and `sources_without_themes` says which ones
+    were left out and why. Hacker News stories get theirs from their titles.
 
     The rule behind `trending` is applied to the theme: it needs
     `SIGNALS_TRENDING_MIN_SOURCES` distinct sources that each have a signal of that

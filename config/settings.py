@@ -163,6 +163,12 @@ class Settings(BaseSettings):
         "ai,devops,security,testing,performance,architecture,backend,frontend,mobile,"
         "database,cloud,data,web,automation,developer-tools,cli,macos,windows,linux"
     )
+    # Hacker News has no tags: its titles are matched against the themes of the other
+    # sources. A theme joins that vocabulary once this many stored signals carry it.
+    signals_hackernews_vocab_min_signals: int = Field(3, ge=1)
+    # Extra themes never to match in a title (comma-separated, on top of the built-in
+    # list of everyday words in collector/signals/theme_matching.py).
+    signals_theme_ambiguous_terms: str = ""
     stackoverflow_window_days: int = 7
     hackernews_window_days: int = 7
     devto_window_days: int = 7

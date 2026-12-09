@@ -314,26 +314,44 @@ def test_the_minimum_number_of_sources_is_configurable(db_session, monkeypatch):
     assert not _llm(_trending(db_session)).trending
 
 
-def test_sources_without_themes_are_listed_with_the_reason(db_session):
-    _seed(db_session, 1, "github", "python", ["llm"], [90, 80, 70, 60, 50], earlier=True)
-    _seed(db_session, 100, "hackernews", "python", [], [90, 80, 70, 60, 50])
-
-    out = _trending(db_session)
-    [hn] = out.sources_without_themes  # Reddit is off and has no data: not listed
-    assert hn.source == "hackernews" and hn.signal_count == 5
-    assert "no tags" in hn.reason
-    assert "hackernews" not in out.sources_scored
-
-
-def test_an_enabled_source_without_themes_is_listed_even_with_no_data(db_session):
-    [hn] = _trending(db_session).sources_without_themes
-    assert (hn.source, hn.signal_count) == ("hackernews", 0)
-
-
-def test_a_disabled_source_with_data_is_still_listed(db_session, monkeypatch):
+def test_sources_without_themes_are_listed_with_the_reason(db_session, monkeypatch):
     from config.settings import settings
 
-    monkeypatch.setattr(settings, "signals_hackernews_enabled", False)
-    _seed(db_session, 100, "hackernews", "python", [], [90, 80])
-    [hn] = _trending(db_session).sources_without_themes
-    assert (hn.source, hn.signal_count) == ("hackernews", 2)
+    monkeypatch.setattr(settings, "signals_reddit_enabled", True)
+    _seed(db_session, 1, "github", "python", ["llm"], [90, 80, 70, 60, 50], earlier=True)
+    _seed(db_session, 100, "reddit", "python", [], [90, 80, 70, 60, 50])
+
+    out = _trending(db_session)
+    [reddit] = out.sources_without_themes  # Hacker News has themes now: it is not listed
+    assert reddit.source == "reddit" and reddit.signal_count == 5
+    assert "not a theme" in reddit.reason
+    assert "reddit" not in out.sources_scored
+
+
+def test_a_source_that_is_off_and_has_no_data_is_not_listed(db_session):
+    assert _trending(db_session).sources_without_themes == []  # Reddit is off by default
+
+
+def test_an_enabled_source_without_themes_is_listed_even_with_no_data(db_session, monkeypatch):
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "signals_reddit_enabled", True)
+    [reddit] = _trending(db_session).sources_without_themes
+    assert (reddit.source, reddit.signal_count) == ("reddit", 0)
+
+
+def test_a_disabled_source_with_data_is_still_listed(db_session):
+    _seed(db_session, 100, "reddit", "python", [], [90, 80])
+    [reddit] = _trending(db_session).sources_without_themes
+    assert (reddit.source, reddit.signal_count) == ("reddit", 2)
+
+
+def test_hacker_news_can_back_a_theme_through_its_title_themes(db_session):
+    _seed(db_session, 1, "devto", "python", ["llm"], [90, 80, 70, 60, 50])
+    _seed(db_session, 100, "hackernews", "rust", ["llm"], [90, 80, 70, 60, 50])
+
+    out = _trending(db_session)
+    llm = _llm(out)
+    assert llm.trending and {s.source for s in llm.sources} == {"devto", "hackernews"}
+    assert llm.languages == ["python", "rust"]
+    assert out.sources_without_themes == []  # Reddit is off and empty
