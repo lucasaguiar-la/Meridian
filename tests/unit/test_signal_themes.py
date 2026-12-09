@@ -114,7 +114,7 @@ def test_the_vocabularies_do_not_contradict_each_other():
 
 # --- trending by theme ------------------------------------------------------------
 
-def _seed(db, first_id, source, language, themes, metrics, *, earlier=False):
+def _seed(db, first_id, source, language, themes, metrics, *, earlier=False, age_days=1):
     today = datetime.now(timezone.utc).date()
     now = datetime.now(timezone.utc)
     for i, metric in enumerate(metrics):
@@ -122,7 +122,7 @@ def _seed(db, first_id, source, language, themes, metrics, *, earlier=False):
         db.add(SignalRecord(
             id=sid, source=source, signal_type="trend", title=f"{source}-{language}-{i}",
             url=f"https://{source}/{language}/{sid}", tags=[language, *themes], themes=themes,
-            metric=metric, metric_label="m", published_at=now - timedelta(days=1)))
+            metric=metric, metric_label="m", published_at=now - timedelta(days=age_days)))
         db.add(SignalSnapshot(id=sid, signal_id=sid, topic=language, snapshot_date=today,
                               metric=metric))
         if earlier:  # GitHub is ranked by growth speed: it needs a second day
@@ -234,3 +234,106 @@ def test_configured_categories_replace_the_default(db_session, monkeypatch):
     out = _trending(db_session)
     assert [t.theme for t in out.data] == ["ai"]
     assert [c.theme for c in out.categories] == ["llm"]
+
+
+# --- the two-sources rule applies to the theme --------------------------------------
+
+def _llm(out):
+    return next(t for t in out.data if t.theme == "llm")
+
+
+def test_llm_in_a_python_repository_and_a_go_article_is_trending(db_session):
+    """The point of the theme axis: two sources agree on a theme in different languages."""
+    _seed(db_session, 1, "github", "python", ["llm"], [90, 80, 70, 60, 50], earlier=True)
+    _seed(db_session, 100, "devto", "go", ["llm"], [90, 80, 70, 60, 50])
+
+    llm = _llm(_trending(db_session))
+    assert llm.trending and llm.source_count == 2
+    assert {s.source for s in llm.sources if s.corroborates} == {"github", "devto"}
+    assert llm.languages == ["go", "python"]
+
+
+def test_a_language_alone_is_not_trending_when_its_themes_differ(db_session):
+    # Both sources are full of Python, but they talk about different things.
+    _seed(db_session, 1, "github", "python", ["fastapi"], [90, 80, 70, 60, 50], earlier=True)
+    _seed(db_session, 100, "devto", "python", ["pandas"], [90, 80, 70, 60, 50])
+
+    out = _trending(db_session)
+    assert {t.theme for t in out.data} == {"fastapi", "pandas"}
+    assert not any(t.trending for t in out.data)
+    assert _trending(db_session, trending_only=True).data == []
+
+
+def test_one_source_under_two_languages_is_still_one_source(db_session):
+    _seed(db_session, 1, "devto", "python", ["llm"], [90, 80, 70, 60, 50])
+    _seed(db_session, 100, "devto", "go", ["llm"], [90, 80, 70, 60, 50])
+
+    llm = _llm(_trending(db_session))
+    assert llm.source_count == 1 and not llm.trending
+
+
+def test_with_a_language_filter_the_sources_must_agree_inside_it(db_session):
+    _seed(db_session, 1, "github", "python", ["llm"], [90, 80, 70, 60, 50], earlier=True)
+    _seed(db_session, 100, "devto", "go", ["llm"], [90, 80, 70, 60, 50])
+    # A second pair, both in Python.
+    _seed(db_session, 200, "devto", "python", ["rag"], [90, 80, 70, 60, 50])
+    _seed(db_session, 300, "github", "python", ["rag"], [90, 80, 70, 60, 50], earlier=True)
+
+    python = _trending(db_session, language="python")
+    assert {t.theme: t.trending for t in python.data} == {"llm": False, "rag": True}
+    assert _llm(python).source_count == 1
+
+
+def test_a_source_below_the_percentile_floor_does_not_corroborate(db_session):
+    _seed(db_session, 1, "github", "python", ["llm"], [90, 80, 70, 60, 50], earlier=True)
+    # dev.to has an `llm` article, but it is the least reacted-to of its five.
+    _seed(db_session, 100, "devto", "python", ["fastapi"], [50, 40, 30, 20])
+    _seed(db_session, 150, "devto", "python", ["llm"], [1])
+
+    llm = _llm(_trending(db_session))
+    devto = next(s for s in llm.sources if s.source == "devto")
+    assert not devto.corroborates and devto.top_signal.percentile < 50
+    assert llm.source_count == 1 and not llm.trending
+
+
+def test_a_stale_signal_does_not_corroborate(db_session):
+    _seed(db_session, 1, "github", "python", ["llm"], [90, 80, 70, 60, 50], earlier=True)
+    _seed(db_session, 100, "devto", "python", ["llm"], [90, 80, 70, 60, 50], age_days=60)
+
+    llm = _llm(_trending(db_session))
+    assert llm.source_count == 1 and not llm.trending
+
+
+def test_the_minimum_number_of_sources_is_configurable(db_session, monkeypatch):
+    from config.settings import settings
+
+    _seed(db_session, 1, "github", "python", ["llm"], [90, 80, 70, 60, 50], earlier=True)
+    _seed(db_session, 100, "devto", "go", ["llm"], [90, 80, 70, 60, 50])
+    assert _llm(_trending(db_session)).trending
+    monkeypatch.setattr(settings, "signals_trending_min_sources", 3)
+    assert not _llm(_trending(db_session)).trending
+
+
+def test_sources_without_themes_are_listed_with_the_reason(db_session):
+    _seed(db_session, 1, "github", "python", ["llm"], [90, 80, 70, 60, 50], earlier=True)
+    _seed(db_session, 100, "hackernews", "python", [], [90, 80, 70, 60, 50])
+
+    out = _trending(db_session)
+    [hn] = out.sources_without_themes  # Reddit is off and has no data: not listed
+    assert hn.source == "hackernews" and hn.signal_count == 5
+    assert "no tags" in hn.reason
+    assert "hackernews" not in out.sources_scored
+
+
+def test_an_enabled_source_without_themes_is_listed_even_with_no_data(db_session):
+    [hn] = _trending(db_session).sources_without_themes
+    assert (hn.source, hn.signal_count) == ("hackernews", 0)
+
+
+def test_a_disabled_source_with_data_is_still_listed(db_session, monkeypatch):
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "signals_hackernews_enabled", False)
+    _seed(db_session, 100, "hackernews", "python", [], [90, 80])
+    [hn] = _trending(db_session).sources_without_themes
+    assert (hn.source, hn.signal_count) == ("hackernews", 2)

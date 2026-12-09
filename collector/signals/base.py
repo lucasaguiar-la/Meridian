@@ -70,6 +70,9 @@ class SignalSource(ABC):
     # False keeps the source out of the per-topic analytics (/signals/trending and
     # /signals/growth): its signals are only listed.
     in_topic_analytics: ClassVar[bool] = True
+    # Why its signals carry no themes (they can't take part in the theme ranking), or
+    # "" when they do (see collector/signals/themes.py).
+    no_themes_reason: ClassVar[str] = ""
 
     def is_configured(self) -> bool:
         """False when the source can't run (e.g. missing credentials)."""

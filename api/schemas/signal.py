@@ -108,9 +108,7 @@ class TrendingTopicOut(BaseModel):
 
     theme: str = Field(validation_alias="topic")
     languages: list[str] = []  # languages its signals were found under, most signals first
-    score: float  # final: signal_score mixed with demand_score by `demand_weight`
-    signal_score: float
-    demand_score: Optional[float] = None
+    score: float
     trending: bool
     source_count: int  # sources that corroborate the topic
     sources: list[TrendingSourceOut]
@@ -119,6 +117,17 @@ class TrendingTopicOut(BaseModel):
 class TrendingCategoryOut(BaseModel):
     theme: str
     signal_count: int  # distinct signals carrying it in the window (and language, if filtered)
+
+
+class TrendingStackDemandOut(BaseModel):
+    language: str
+    demand_score: Optional[float] = None  # 0-1, null when no job source is usable for it
+
+
+class TrendingNoThemesOut(BaseModel):
+    source: str
+    reason: str  # why its signals can't be ranked by theme
+    signal_count: int  # its signals in the window, left out of the ranking
 
 
 class TrendingSkippedSourceOut(BaseModel):
@@ -162,7 +171,9 @@ class TrendingOut(BaseModel):
     # Themes too broad to rank (SIGNALS_THEME_CATEGORIES): offered as filters instead.
     categories: list[TrendingCategoryOut] = []
     generated_at: datetime
-    demand_weight: float
+    # The stack's job-market demand when `language` is set. Context only: it is not in any score.
+    stack_demand: Optional[TrendingStackDemandOut] = None
+    sources_without_themes: list[TrendingNoThemesOut] = []
     sources_scored: list[str]
     sources_skipped: list[TrendingSkippedSourceOut]
     awaiting_history: list[TrendingAwaitingOut]

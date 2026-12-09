@@ -256,6 +256,8 @@ function TrendingTab({ languages }) {
 
   const topics = data?.data ?? []
   const categories = data?.categories ?? []
+  const withoutThemes = (data?.sources_without_themes ?? []).filter((s) => s.signal_count > 0)
+  const stackDemand = data?.stack_demand
   const skipped = data?.sources_skipped ?? []
   const awaiting = data?.awaiting_history ?? []
 
@@ -280,6 +282,14 @@ function TrendingTab({ languages }) {
           Só trending
         </label>
       </Toolbar>
+
+      {stackDemand && (
+        <p className="text-xs text-soft">
+          Demanda de vagas para <span className="text-paper">{stackDemand.language}</span>:{' '}
+          <span className="font-mono text-paper tabular">{fmtScore(stackDemand.demand_score)}</span>
+          {' '}(contexto, não entra no score)
+        </p>
+      )}
 
       {(categories.length > 0 || category) && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -326,12 +336,18 @@ function TrendingTab({ languages }) {
         </div>
       )}
 
-      {!loading && !error && (skipped.length > 0 || awaiting.length > 0) && (
+      {!loading && !error && (skipped.length > 0 || awaiting.length > 0 || withoutThemes.length > 0) && (
         <div className="text-xs text-soft space-y-1 border-t border-edge pt-3">
           {skipped.map((s) => (
             <p key={s.source}>
               <span className="font-mono">{s.source}</span>: fora da pontuação ({s.signal_count} de{' '}
               {s.min_sample} sinais mínimos)
+            </p>
+          ))}
+          {withoutThemes.map((s) => (
+            <p key={s.source}>
+              <span className="font-mono">{s.source}</span>: fora do ranking de temas (
+              {fmtNumber(s.signal_count)} sinais; {s.reason})
             </p>
           ))}
           {awaiting.map((a) => (

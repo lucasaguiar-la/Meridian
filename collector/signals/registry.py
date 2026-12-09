@@ -40,6 +40,15 @@ def non_analytics_sources() -> list[str]:
     return [name for name, cls in SOURCES.items() if not cls.in_topic_analytics]
 
 
+def sources_without_themes() -> dict[str, str]:
+    """{source: reason} for the per-topic sources whose signals carry no themes."""
+    return {
+        name: cls.no_themes_reason
+        for name, cls in SOURCES.items()
+        if cls.no_themes_reason and cls.in_topic_analytics
+    }
+
+
 def list_sources() -> list[dict]:
     """Every known source with its toggle state and whether it can run."""
     return [

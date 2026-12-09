@@ -20,6 +20,7 @@ class RedditSource(SignalSource):
 
     name = "reddit"
     signal_type = SignalType.PAIN
+    no_themes_reason = "a subreddit is not a theme, and posts have no tags"
 
     def __init__(
         self,

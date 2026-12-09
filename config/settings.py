@@ -156,9 +156,6 @@ class Settings(BaseSettings):
     # Growth speed (units/day) of cumulative metrics such as GitHub stars needs two
     # snapshots at least this many days apart.
     signals_velocity_min_days: int = Field(1, ge=1)
-    # Share of the market demand score in a topic's final score. Demand favours
-    # already-popular stacks, so it stays low and capped; it never decides "trending".
-    signals_demand_weight: float = Field(0.15, ge=0.0, le=0.5)
     # Themes so broad that they would dominate the trending ranking (ai, devops...).
     # They are not ranked: /signals/trending lists them as filters (`category`).
     # Comma-separated, plain str like `languages`.

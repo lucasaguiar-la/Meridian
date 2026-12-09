@@ -71,7 +71,6 @@ services:
       SIGNALS_TRENDING_TOP_N: ${SIGNALS_TRENDING_TOP_N:-5}
       SIGNALS_PERCENTILE_MIN_SAMPLE: ${SIGNALS_PERCENTILE_MIN_SAMPLE:-5}
       SIGNALS_VELOCITY_MIN_DAYS: ${SIGNALS_VELOCITY_MIN_DAYS:-1}
-      SIGNALS_DEMAND_WEIGHT: ${SIGNALS_DEMAND_WEIGHT:-0.15}
       SIGNALS_THEME_CATEGORIES: ${SIGNALS_THEME_CATEGORIES:-ai,devops,security,testing,performance,architecture,backend,frontend,mobile,database,cloud,data,web,automation,developer-tools,cli,macos,windows,linux}
       MARKET_WEIGHT_ADZUNA: ${MARKET_WEIGHT_ADZUNA:-1.0}
       MARKET_WEIGHT_REMOTEOK: ${MARKET_WEIGHT_REMOTEOK:-0.4}

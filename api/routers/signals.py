@@ -21,21 +21,25 @@ from api.schemas.signal import (
     SignalOut,
     SignalSourceOut,
     TrendingCategoryOut,
+    TrendingNoThemesOut,
     TrendingOut,
+    TrendingStackDemandOut,
 )
 from collector.signals.base import SignalType
 from collector.signals.pipeline import collect_signals
 from collector.signals.registry import (
     cumulative_sources,
+    is_enabled,
     list_sources,
     non_analytics_sources,
+    sources_without_themes,
 )
 from collector.signals.sources.github_issues import GitHubIssuesSource, repository_of
 from collector.signals.themes import normalize_theme, theme_categories
 from config.settings import settings
 from core.market_demand import compute_demand, market_config_from_settings
 from core.signal_growth import week_start, weekly_growth
-from core.signal_scoring import ScoringConfig, SignalPoint, blend_demand, score_topics
+from core.signal_scoring import ScoringConfig, SignalPoint, score_topics
 from core.signal_velocity import velocity_per_day
 from db.market_queries import latest_readings
 from db.models import SignalRecord, SignalSnapshot
@@ -225,7 +229,16 @@ def trending_topics(
     percentiles are those of the language. For GitHub the percentile ranks stars
     gained per day (not total stars), and repositories with fewer than two
     snapshots are reported in `awaiting_history`. Sources whose signals have no
-    themes (Hacker News, Reddit) don't take part.
+    themes (Hacker News, Reddit) don't take part, and `sources_without_themes`
+    says which ones were left out and why.
+
+    The rule behind `trending` is applied to the theme: it needs
+    `SIGNALS_TRENDING_MIN_SOURCES` distinct sources that each have a signal of that
+    theme above the percentile floor and not too old, whatever the language of
+    those signals (`llm` in a Python repository and in a Go article is two
+    sources). With a `language` filter, the sources have to agree within it.
+    The job-market demand of the filtered language comes back in `stack_demand`,
+    as context only: it does not change any score.
 
     Themes too broad to rank (`SIGNALS_THEME_CATEGORIES`: ai, devops, security...)
     are left out of the ranking and returned in `categories` with their signal
@@ -249,6 +262,8 @@ def trending_topics(
     languages_by_theme: dict[str, Counter] = {}
     awaiting: Counter = Counter()
     category_signals: dict[str, set[int]] = {}
+    no_themes = sources_without_themes()
+    left_out: dict[str, set[int]] = {}
     for entry in window_series(
         db,
         since,
@@ -257,6 +272,8 @@ def trending_topics(
         exclude_sources=non_analytics_sources(),
     ).values():
         row = entry["latest"]
+        if row.source in no_themes:
+            left_out.setdefault(row.source, set()).add(row.signal_id)
         if not row.themes:
             continue
         for theme in categories.intersection(row.themes):
@@ -304,14 +321,13 @@ def trending_topics(
     for topic in result["topics"]:
         counts = languages_by_theme[topic["topic"]]
         topic["languages"] = [lang for lang, _ in sorted(counts.items(), key=lambda c: (-c[1], c[0]))]
-    # Demand is a figure per stack (language) and the topics are now themes, so no
-    # theme gets one for now: scores stay as they are.
-    demand = compute_demand(latest_readings(db), market_config_from_settings(settings))["stacks"]
-    topics = blend_demand(
-        result["topics"],
-        {lang: info["demand_score"] for lang, info in demand.items()},
-        settings.signals_demand_weight,
-    )
+    topics = result["topics"]
+    stack_demand = None
+    if language:
+        demand = compute_demand(latest_readings(db), market_config_from_settings(settings))["stacks"]
+        stack_demand = TrendingStackDemandOut(
+            language=language, demand_score=(demand.get(language) or {}).get("demand_score")
+        )
     if trending_only:
         topics = [t for t in topics if t["trending"]]
     return TrendingOut(
@@ -323,7 +339,14 @@ def trending_topics(
             for theme, ids in sorted(category_signals.items(), key=lambda c: (-len(c[1]), c[0]))
         ],
         generated_at=now,
-        demand_weight=settings.signals_demand_weight,
+        stack_demand=stack_demand,
+        sources_without_themes=[
+            TrendingNoThemesOut(
+                source=name, reason=reason, signal_count=len(left_out.get(name, ()))
+            )
+            for name, reason in no_themes.items()
+            if name in left_out or is_enabled(name)
+        ],
         sources_scored=result["sources_scored"],
         sources_skipped=result["sources_skipped"],
         awaiting_history=[

@@ -37,6 +37,7 @@ class HackerNewsSource(SignalSource):
 
     name = "hackernews"
     signal_type = SignalType.TREND
+    no_themes_reason = "Hacker News stories have no tags"
 
     def __init__(self, window_days: int | None = None) -> None:
         self._window_days = (

@@ -1,14 +1,11 @@
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
-from pydantic import ValidationError
 
 from api.routers.languages import list_languages
 from api.routers.market import market_demand
 from api.routers.signals import trending_topics
-from config.settings import Settings
 from core.market_demand import MarketConfig, MarketReading, compute_demand
-from core.signal_scoring import blend_demand
 from db.models import JobMarketSnapshot, Repository, SignalRecord, SignalSnapshot
 
 CFG = MarketConfig(min_stacks=5, min_total_postings=30, min_stack_postings=3)
@@ -113,47 +110,6 @@ def test_weights_are_renormalised_when_a_source_is_missing():
     assert one["python"] == 0.9  # alone, its low weight does not shrink the score
 
 
-# --- blend --------------------------------------------------------------------
-
-def _topic(name, score, trending=True):
-    return {"topic": name, "score": score, "trending": trending, "source_count": 2, "sources": []}
-
-
-def test_blend_with_zero_weight_changes_nothing():
-    topics = [_topic("python", 0.6), _topic("go", 0.5)]
-    out = blend_demand(topics, {"python": 0.1, "go": 1.0}, 0)
-    assert [(t["topic"], t["score"]) for t in out] == [("python", 0.6), ("go", 0.5)]
-    assert all(t["signal_score"] == t["score"] for t in out)
-
-
-def test_blend_without_demand_keeps_signal_score_and_trending():
-    out = blend_demand([_topic("python", 0.6, trending=False)], {"python": None}, 0.3)
-    assert out[0]["score"] == 0.6 and out[0]["demand_score"] is None
-    assert out[0]["trending"] is False
-    assert blend_demand([_topic("zig", 0.4)], {}, 0.3)[0]["score"] == 0.4
-
-
-def test_blend_shift_is_bounded_by_the_weight():
-    weight = 0.15
-    for signal, demand in [(0.0, 1.0), (1.0, 0.0), (0.5, 1.0), (0.3, 0.7)]:
-        out = blend_demand([_topic("x", signal)], {"x": demand}, weight)[0]
-        assert abs(out["score"] - signal) <= weight + 1e-9
-
-
-def test_demand_reorders_close_topics_but_not_distant_ones():
-    topics = [_topic("rust", 0.52), _topic("java", 0.50), _topic("niche", 0.90)]
-    out = blend_demand(topics, {"rust": 0.1, "java": 1.0, "niche": 0.0}, 0.15)
-    assert [t["topic"] for t in out] == ["niche", "java", "rust"]  # close pair flips; gap holds
-
-
-def test_demand_weight_is_capped_in_settings():
-    assert Settings(signals_demand_weight=0.5).signals_demand_weight == 0.5
-    assert Settings().signals_demand_weight == 0.15
-    for bad in (-0.1, 0.51, 1.0):
-        with pytest.raises(ValidationError):
-            Settings(signals_demand_weight=bad)
-
-
 # --- endpoints ----------------------------------------------------------------
 
 def _seed_market(db):
@@ -203,8 +159,7 @@ def test_languages_endpoint_includes_demand_score(db_session):
     assert rows["Zig"]["demand_score"] is None
 
 
-def test_trending_themes_get_no_demand_score(db_session):
-    """Demand is a figure per stack (language), and trending now ranks themes."""
+def test_trending_returns_the_stack_demand_as_context_only(db_session):
     _seed_market(db_session)
     now = datetime.now(timezone.utc)
     today = now.date()
@@ -226,9 +181,18 @@ def test_trending_themes_get_no_demand_score(db_session):
                 next_id += 1
     db_session.commit()
 
-    out = trending_topics(
-        window_days=7, limit=20, trending_only=False, signal_type=None, language=None, category=None, db=db_session
-    )
-    [llm] = out.data
-    assert llm.theme == "llm" and llm.languages == ["python", "rust"]
-    assert llm.demand_score is None and llm.score == llm.signal_score
+    def trending(language):
+        return trending_topics(
+            window_days=7, limit=20, trending_only=False, signal_type=None,
+            language=language, category=None, db=db_session,
+        )
+
+    everything, python, rust, zig = trending(None), trending("python"), trending("rust"), trending("zig")
+    assert everything.stack_demand is None  # no language, no stack
+    assert python.stack_demand.language == "python" and python.stack_demand.demand_score > 0.5
+    assert rust.stack_demand.demand_score is not None
+    assert python.stack_demand.demand_score > rust.stack_demand.demand_score
+    assert zig.stack_demand.demand_score is None  # unknown stack: null, never 0
+    # Same signals in both languages: demand does not touch the score.
+    assert python.data[0].score == rust.data[0].score
+    assert not hasattr(python.data[0], "demand_score") and not hasattr(python, "demand_weight")
