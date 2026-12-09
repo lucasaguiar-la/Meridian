@@ -41,6 +41,7 @@ from core.market_demand import compute_demand, market_config_from_settings
 from core.signal_growth import week_start, weekly_growth
 from core.signal_scoring import ScoringConfig, SignalPoint, score_topics
 from core.signal_velocity import velocity_per_day
+from core.title_dedup import near_duplicates
 from db.market_queries import latest_readings
 from db.models import SignalRecord, SignalSnapshot
 from db.signal_queries import list_pains, window_series
@@ -204,6 +205,27 @@ def signal_growth(
     return SignalGrowthOut(topic=topic, weeks=weeks, series=series)
 
 
+def _repeated_signals(entries: list[dict], threshold: float) -> dict[int, int]:
+    """{id of a repeat: id of the signal that stays}, per source (see core/title_dedup.py).
+
+    The best of a group of near-identical titles is the one with the highest raw
+    metric. Only signals with themes are compared, since only those are ranked.
+    """
+    per_source: dict[str, dict[int, tuple[str, int]]] = {}
+    for entry in entries:
+        row = entry["latest"]
+        if not row.themes:
+            continue
+        signals = per_source.setdefault(row.source, {})
+        if row.signal_id not in signals or row.metric > signals[row.signal_id][1]:
+            signals[row.signal_id] = (row.title, row.metric)
+    repeated: dict[int, int] = {}
+    for signals in per_source.values():
+        items = [(sid, title, metric) for sid, (title, metric) in sorted(signals.items())]
+        repeated.update(near_duplicates(items, threshold))
+    return repeated
+
+
 @router.get("/trending", response_model=TrendingOut)
 def trending_topics(
     window_days: int = Query(7, ge=1, le=90, description="Time window of the percentiles"),
@@ -237,6 +259,8 @@ def trending_topics(
     theme above the percentile floor and not too old, whatever the language of
     those signals (`llm` in a Python repository and in a Go article is two
     sources). With a `language` filter, the sources have to agree within it.
+    Near-identical titles of one source (the same story posted again) count as one
+    signal, the one with the most points (`SIGNALS_TITLE_DEDUP_SIMILARITY`).
     The job-market demand of the filtered language comes back in `stack_demand`,
     as context only: it does not change any score.
 
@@ -264,23 +288,34 @@ def trending_topics(
     category_signals: dict[str, set[int]] = {}
     no_themes = sources_without_themes()
     left_out: dict[str, set[int]] = {}
-    for entry in window_series(
-        db,
-        since,
-        signal_type.value if signal_type else None,
-        topic=language,
-        exclude_sources=non_analytics_sources(),
-    ).values():
+    entries = list(
+        window_series(
+            db,
+            since,
+            signal_type.value if signal_type else None,
+            topic=language,
+            exclude_sources=non_analytics_sources(),
+        ).values()
+    )
+    repeated = _repeated_signals(entries, settings.signals_title_dedup_similarity)
+    # The story that stays also carries the themes of its repeats: two questions with
+    # the same title can be tagged differently, and no theme should lose its signal.
+    themes_of: dict[int, list[str]] = {}
+    for entry in entries:
+        row = entry["latest"]
+        themes_of.setdefault(repeated.get(row.signal_id, row.signal_id), []).extend(row.themes or [])
+    for entry in entries:
         row = entry["latest"]
         if row.source in no_themes:
             left_out.setdefault(row.source, set()).add(row.signal_id)
-        if not row.themes:
+        if not row.themes or row.signal_id in repeated:
             continue
-        for theme in categories.intersection(row.themes):
+        themes = list(dict.fromkeys(themes_of[row.signal_id]))
+        for theme in categories.intersection(themes):
             category_signals.setdefault(theme, set()).add(row.signal_id)
-        if category and category not in row.themes:
+        if category and category not in themes:
             continue
-        ranked_themes = [theme for theme in row.themes if theme not in unranked]
+        ranked_themes = [theme for theme in themes if theme not in unranked]
         if not ranked_themes:
             continue
         rank_value = None

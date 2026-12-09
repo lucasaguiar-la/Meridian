@@ -168,7 +168,7 @@ def test_trending_returns_the_stack_demand_as_context_only(db_session):
         for lang in ("python", "rust"):
             for rank in range(5):
                 db_session.add(SignalRecord(
-                    id=next_id, source=source, signal_type="trend", title="t",
+                    id=next_id, source=source, signal_type="trend", title=f"t{next_id}",
                     url=f"https://{source}/{lang}/{rank}", tags=[lang], themes=["llm"],
                     metric=100 + rank, metric_label="m", published_at=now - timedelta(days=1)))
                 db_session.add(SignalSnapshot(

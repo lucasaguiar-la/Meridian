@@ -161,7 +161,7 @@ def _seed(db, source, topic, first_id, metrics, snapshot_date, published_at, ear
         sid = first_id + i
         db.add(
             SignalRecord(
-                id=sid, source=source, signal_type="trend", title=f"{source}{i}",
+                id=sid, source=source, signal_type="trend", title=f"{source}{sid}",
                 url=f"https://{source}/{topic}/{i}", tags=[topic], themes=[theme or topic], metric=metric,
                 metric_label="m", published_at=published_at,
             )

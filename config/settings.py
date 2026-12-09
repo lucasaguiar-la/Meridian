@@ -169,6 +169,9 @@ class Settings(BaseSettings):
     # Extra themes never to match in a title (comma-separated, on top of the built-in
     # list of everyday words in collector/signals/theme_matching.py).
     signals_theme_ambiguous_terms: str = ""
+    # Titles of one source whose words overlap at least this much (0-1) are the same
+    # story posted again and count as one signal in the trending ranking (0 = off).
+    signals_title_dedup_similarity: float = Field(0.8, ge=0.0, le=1.0)
     stackoverflow_window_days: int = 7
     hackernews_window_days: int = 7
     devto_window_days: int = 7

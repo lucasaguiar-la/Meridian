@@ -114,13 +114,13 @@ def test_the_vocabularies_do_not_contradict_each_other():
 
 # --- trending by theme ------------------------------------------------------------
 
-def _seed(db, first_id, source, language, themes, metrics, *, earlier=False, age_days=1):
+def _seed(db, first_id, source, language, themes, metrics, *, earlier=False, age_days=1, title=None):
     today = datetime.now(timezone.utc).date()
     now = datetime.now(timezone.utc)
     for i, metric in enumerate(metrics):
         sid = first_id + i
         db.add(SignalRecord(
-            id=sid, source=source, signal_type="trend", title=f"{source}-{language}-{i}",
+            id=sid, source=source, signal_type="trend", title=title or f"{source}-{language}-{sid}",
             url=f"https://{source}/{language}/{sid}", tags=[language, *themes], themes=themes,
             metric=metric, metric_label="m", published_at=now - timedelta(days=age_days)))
         db.add(SignalSnapshot(id=sid, signal_id=sid, topic=language, snapshot_date=today,
@@ -355,3 +355,65 @@ def test_hacker_news_can_back_a_theme_through_its_title_themes(db_session):
     assert llm.trending and {s.source for s in llm.sources} == {"devto", "hackernews"}
     assert llm.languages == ["python", "rust"]
     assert out.sources_without_themes == []  # Reddit is off and empty
+
+
+# --- the same story posted again ----------------------------------------------------
+
+def _laravel_reposts(db):
+    """Five Hacker News stories about `llm`, and four copies of one about `laravel`."""
+    _seed(db, 1, "devto", "python", ["laravel", "llm"], [90, 80, 70, 60, 50])
+    _seed(db, 100, "hackernews", "rust", ["llm"], [90, 80, 70, 60, 50])
+    _seed(db, 200, "hackernews", "rust", ["laravel"], [100, 90, 80, 70], title="Laravel Rust")
+    _seed(db, 300, "hackernews", "php", ["laravel"], [5], title="Show HN: Laravel Rust")
+
+
+def _source(out, theme, source):
+    topic = next(t for t in out.data if t.theme == theme)
+    return next(s for s in topic.sources if s.source == source)
+
+
+def test_reposts_of_one_story_count_as_one_signal(db_session):
+    _laravel_reposts(db_session)
+
+    hn = _source(_trending(db_session), "laravel", "hackernews")
+    assert hn.signal_count == 1 and hn.top_signal.metric == 100  # the best of the five copies
+
+
+def test_deduplication_can_be_turned_off(db_session, monkeypatch):
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "signals_title_dedup_similarity", 0)
+    _laravel_reposts(db_session)
+
+    assert _source(_trending(db_session), "laravel", "hackernews").signal_count == 5
+
+
+def test_the_same_title_in_two_sources_is_not_merged(db_session):
+    _seed(db_session, 1, "devto", "python", ["llm"], [90, 80, 70, 60, 50])
+    _seed(db_session, 10, "devto", "python", ["llm"], [95], title="Laravel Rust")
+    _seed(db_session, 100, "hackernews", "rust", ["llm"], [90, 80, 70, 60, 50])
+    _seed(db_session, 200, "hackernews", "rust", ["llm"], [95], title="Laravel Rust")
+
+    out = _trending(db_session)
+    assert _source(out, "llm", "devto").signal_count == 6
+    assert _source(out, "llm", "hackernews").signal_count == 6
+
+
+def test_reposts_do_not_inflate_the_category_counts(db_session):
+    _seed(db_session, 1, "hackernews", "rust", ["ai", "llm"], [100, 90, 80, 70, 60], title="Same story")
+    _seed(db_session, 10, "hackernews", "rust", ["ai"], [5, 4, 3, 2, 1])
+    out = _trending(db_session)
+    assert [(c.theme, c.signal_count) for c in out.categories] == [("ai", 6)]  # not 10
+
+
+def test_the_story_that_stays_carries_the_themes_of_its_repeats(db_session):
+    # Two questions with one title, tagged differently: neither theme may lose its signal.
+    _seed(db_session, 1, "stackoverflow", "python", ["metaclass"], [50], title="What is a metaclass")
+    _seed(db_session, 2, "stackoverflow", "python", ["terminology"], [40], title="What is a metaclass?")
+    _seed(db_session, 10, "stackoverflow", "python", ["pandas"], [30, 20, 10, 9], )
+
+    out = _trending(db_session)
+    assert {t.theme for t in out.data} == {"metaclass", "terminology", "pandas"}
+    for theme in ("metaclass", "terminology"):
+        so = _source(out, theme, "stackoverflow")
+        assert so.signal_count == 1 and so.top_signal.metric == 50  # the same story, once
