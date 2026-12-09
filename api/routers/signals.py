@@ -55,6 +55,7 @@ def list_signals(
     source: Optional[str] = Query(None, description="Filter by source name"),
     signal_type: Optional[SignalType] = Query(None, alias="type"),
     tag: Optional[str] = Query(None, description="Filter by tag (exact, case-insensitive)"),
+    theme: Optional[str] = Query(None, description="Filter by theme (exact, case-insensitive)"),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
@@ -64,14 +65,13 @@ def list_signals(
         stmt = stmt.where(SignalRecord.source == source)
     if signal_type:
         stmt = stmt.where(SignalRecord.signal_type == signal_type.value)
-    if tag:
-        # tags is a JSON list; match the quoted element in its text form so the
-        # same query works on Postgres and SQLite.
-        stmt = stmt.where(
-            func.lower(cast(SignalRecord.tags, Text)).contains(
-                f'"{tag.lower()}"', autoescape=True
+    # tags and themes are JSON lists; match the quoted element in their text form
+    # so the same query works on Postgres and SQLite.
+    for column, value in ((SignalRecord.tags, tag), (SignalRecord.themes, theme)):
+        if value:
+            stmt = stmt.where(
+                func.lower(cast(column, Text)).contains(f'"{value.lower()}"', autoescape=True)
             )
-        )
 
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.scalars(

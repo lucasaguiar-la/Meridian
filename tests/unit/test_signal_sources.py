@@ -61,6 +61,7 @@ def test_github_source_maps_repositories_to_trend_signals():
     assert signal.title == "octocat/hello — A demo"
     assert signal.url == "https://github.com/octocat/hello"
     assert signal.tags == ("python", "cli")
+    assert signal.themes == ("cli",)  # the language is its own axis, not a theme
     assert signal.metric == 1234 and signal.metric_label == "stars"
     assert signal.topic == "python"
     assert signal.published_at == datetime(2026, 11, 20, 10, 0, tzinfo=timezone.utc)
@@ -88,6 +89,7 @@ def test_stackoverflow_source_maps_questions_and_sends_params():
     assert signal.type is SignalType.QUESTION
     assert signal.title == 'Why is "None" falsy?'
     assert signal.tags == ("python", "boolean")
+    assert signal.themes == ("boolean",)
     assert signal.metric == 42 and signal.metric_label == "score"
     assert signal.topic == "python"
     assert signal.published_at == datetime.fromtimestamp(1763640000, tz=timezone.utc)
@@ -140,6 +142,7 @@ def test_reddit_source_fetches_token_then_maps_posts_to_pain_signals():
     assert signal.type is SignalType.PAIN
     assert signal.url == "https://www.reddit.com/r/rust/comments/abc/x/"
     assert signal.tags == ("rust",)
+    assert signal.themes == ()  # a subreddit is not a theme
     assert signal.metric == 310 and signal.metric_label == "upvotes"
     assert signal.topic == "rust"
 
@@ -274,9 +277,11 @@ def test_devto_maps_articles_filtering_by_tag_with_v1_header():
     first, second = signals
     assert first.source == "devto" and first.type is SignalType.TREND
     assert first.tags == ("python", "tutorial")
+    assert first.themes == ("tutorial",)
     assert first.metric == 120 and first.metric_label == "reactions"
     assert first.published_at == datetime(2026, 11, 20, 10, 0, tzinfo=timezone.utc)
     assert second.tags == ("python", "beginners")  # comma string accepted
+    assert second.themes == ("beginners",)
     assert second.metric == 0
 
 

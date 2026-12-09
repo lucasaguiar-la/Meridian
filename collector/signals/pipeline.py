@@ -26,7 +26,7 @@ def _max_known(a: Optional[int], b: Optional[int]) -> Optional[int]:
 
 
 def merge_signals(signals: Sequence[Signal]) -> list[Signal]:
-    """Collapse duplicates by (source, url), uniting their tags.
+    """Collapse duplicates by (source, url), uniting their tags and themes.
 
     The same item can come up for more than one topic; Postgres rejects an
     upsert that touches the same row twice, so the batch must be unique.
@@ -41,6 +41,7 @@ def merge_signals(signals: Sequence[Signal]) -> list[Signal]:
         merged[key] = replace(
             existing,
             tags=tuple(dict.fromkeys([*existing.tags, *signal.tags])),
+            themes=tuple(dict.fromkeys([*existing.themes, *signal.themes])),
             metric=max(existing.metric, signal.metric),
             reactions_total=_max_known(existing.reactions_total, signal.reactions_total),
             comments_count=_max_known(existing.comments_count, signal.comments_count),
@@ -62,6 +63,7 @@ def _upsert_signals(db: Session, signals: Sequence[Signal]) -> dict[tuple[str, s
                 "title": s.title,
                 "url": s.url,
                 "tags": list(s.tags),
+                "themes": list(s.themes),
                 "metric": s.metric,
                 "metric_label": s.metric_label,
                 "reactions_total": s.reactions_total,
@@ -78,6 +80,7 @@ def _upsert_signals(db: Session, signals: Sequence[Signal]) -> dict[tuple[str, s
         set_={
             "title": stmt.excluded.title,
             "tags": stmt.excluded.tags,
+            "themes": stmt.excluded.themes,
             "metric": stmt.excluded.metric,
             "metric_label": stmt.excluded.metric_label,
             "reactions_total": stmt.excluded.reactions_total,

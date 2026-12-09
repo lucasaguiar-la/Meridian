@@ -6,6 +6,7 @@ from typing import Optional
 import requests
 
 from collector.signals.base import Signal, SignalSource, SignalType, from_timestamp
+from collector.signals.themes import extract_themes
 from config.settings import settings
 
 API_URL = "https://api.stackexchange.com/2.3/questions"
@@ -66,6 +67,7 @@ class StackOverflowSource(SignalSource):
                 title=html.unescape(item["title"]),
                 url=item["link"],
                 tags=tuple(item.get("tags") or [topic]),
+                themes=extract_themes(item.get("tags") or []),
                 metric=int(item.get("score", 0)),
                 metric_label="score",
                 topic=topic,

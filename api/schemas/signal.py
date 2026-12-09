@@ -12,6 +12,7 @@ class SignalOut(BaseModel):
     title: str
     url: str
     tags: list[str]
+    themes: list[str]
     metric: int
     metric_label: str
     published_at: datetime

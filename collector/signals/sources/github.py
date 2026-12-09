@@ -5,6 +5,7 @@ from typing import Callable, Optional, Sequence
 from collector.github_client import GitHubClient, build_search_query, parse_repo_topics
 from collector.signals.base import Signal, SignalSource, SignalType, from_iso, logger
 from collector.signals.junk import junk_reason
+from collector.signals.themes import extract_themes
 from config.settings import settings
 
 OVERFETCH = 5  # candidates fetched per wanted signal: filters drop some (GitHub caps a page at 100)
@@ -167,13 +168,15 @@ class GitHubSource(SignalSource):
         title = repo["full_name"]
         if description:
             title = f"{title} — {description[:120]}"
-        tags = [topic, *(repo.get("topics") or [])]
+        repo_topics = repo.get("topics") or []
+        tags = [topic, *repo_topics]
         return Signal(
             source=self.name,
             type=self.signal_type,
             title=title,
             url=repo["html_url"],
             tags=tuple(dict.fromkeys(tags)),
+            themes=extract_themes(repo_topics),
             metric=int(repo.get("stargazers_count", 0)),
             metric_label="stars",
             topic=topic,

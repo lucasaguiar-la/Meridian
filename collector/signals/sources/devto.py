@@ -1,6 +1,7 @@
 import requests
 
 from collector.signals.base import USER_AGENT, Signal, SignalSource, SignalType, from_iso
+from collector.signals.themes import extract_themes
 from config.settings import settings
 
 API_URL = "https://dev.to/api/articles"
@@ -53,6 +54,7 @@ class DevToSource(SignalSource):
                     title=article["title"],
                     url=article["url"],
                     tags=tuple(dict.fromkeys([topic, *tags])),
+                    themes=extract_themes(tags),
                     metric=int(article.get("public_reactions_count") or 0),
                     metric_label="reactions",
                     topic=topic,

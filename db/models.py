@@ -152,6 +152,8 @@ class SignalRecord(Base):
     title: Mapped[str] = mapped_column(Text, nullable=False)
     url: Mapped[str] = mapped_column(String(1024), nullable=False)
     tags: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    # Theme axis (see collector/signals/themes.py); the language axis is the snapshots' topic.
+    themes: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     metric: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     metric_label: Mapped[str] = mapped_column(String(16), nullable=False, default="")
     # Only for sources that have them (GitHub issues); NULL otherwise.

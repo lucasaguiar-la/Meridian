@@ -37,7 +37,11 @@ class Signal:
     metric: int  # raw upstream number (stars, score, upvotes...)
     published_at: datetime  # timezone-aware, UTC
     metric_label: str = ""  # unit of `metric`, e.g. "stars", "score", "upvotes"
-    topic: str = ""  # the theme that was searched (a language), used for history/growth
+    # The language axis: the language that was searched, used for history/growth.
+    topic: str = ""
+    # The theme axis: what the item says it is about (repository topics, article or
+    # question tags), without language names. Empty for sources without such tags.
+    themes: tuple[str, ...] = ()
     # Extra engagement numbers, only for sources that have them (GitHub issues).
     reactions_total: Optional[int] = None  # every reaction, of any kind
     comments_count: Optional[int] = None
