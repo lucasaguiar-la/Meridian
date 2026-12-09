@@ -126,7 +126,7 @@ export default function Home() {
         <section>
           <div className="flex items-center justify-between mb-4">
             <p className="text-xs uppercase tracking-widest text-soft">
-              Tópicos em alta esta semana
+              Temas em alta esta semana
             </p>
             <Link
               to="/signals"
@@ -142,14 +142,16 @@ export default function Home() {
               const score = Math.round(topic.score * 100)
               return (
                 <Link
-                  key={topic.topic}
+                  key={topic.theme}
                   to="/signals?tab=trending"
                   className="flex items-center gap-4 bg-card border border-edge rounded-xl px-5 py-3.5 hover:border-lava/40 hover:bg-raised transition-all"
                 >
                   <span className="text-xs font-mono text-soft w-4 shrink-0">
                     {i + 1}
                   </span>
-                  <LanguageBadge language={topic.topic} className="shrink-0" />
+                  <span className="px-2 py-0.5 rounded text-xs font-medium bg-raised text-paper border border-edge shrink-0">
+                    {topic.theme}
+                  </span>
                   <div className="flex-1 min-w-0">
                     <p className="text-xs text-soft truncate">
                       {lead ? (

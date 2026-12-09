@@ -104,7 +104,10 @@ class TrendingSourceOut(BaseModel):
 
 
 class TrendingTopicOut(BaseModel):
-    topic: str
+    model_config = ConfigDict(populate_by_name=True)
+
+    theme: str = Field(validation_alias="topic")
+    languages: list[str] = []  # languages its signals were found under, most signals first
     score: float  # final: signal_score mixed with demand_score by `demand_weight`
     signal_score: float
     demand_score: Optional[float] = None
@@ -149,6 +152,7 @@ class RisingOut(BaseModel):
 
 class TrendingOut(BaseModel):
     window_days: int
+    language: Optional[str] = None  # the language filter, when one was given
     generated_at: datetime
     demand_weight: float
     sources_scored: list[str]

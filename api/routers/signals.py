@@ -204,33 +204,47 @@ def trending_topics(
     limit: int = Query(20, ge=1, le=200),
     trending_only: bool = Query(False, description="Only topics backed by enough sources"),
     signal_type: Optional[SignalType] = Query(None, alias="type"),
+    language: Optional[str] = Query(
+        None, description="Only signals found under this language, e.g. python"
+    ),
     db: Session = Depends(get_db),
 ) -> TrendingOut:
-    """Topics ranked across sources.
+    """Themes ranked across sources, optionally within one language.
 
-    Each metric becomes a percentile inside its own source and window, decays
-    with the signal's age, and a topic is `trending` only when at least
-    `SIGNALS_TRENDING_MIN_SOURCES` independent sources back it. The final
-    `score` mixes in the stack's job-market demand with a small weight. For
-    GitHub the percentile ranks stars gained per day (not total stars), and
-    repositories with fewer than two snapshots are reported in `awaiting_history`.
+    A theme is what the items say they are about (repository topics, article and
+    question tags, synonyms merged: `llm`, `kubernetes`, `mcp`...). Each metric
+    becomes a percentile inside its own source and window, decays with the
+    signal's age, and a theme is `trending` only when at least
+    `SIGNALS_TRENDING_MIN_SOURCES` independent sources back it. `language` keeps
+    only the signals found under that language, so the ranking and the
+    percentiles are those of the language. For GitHub the percentile ranks stars
+    gained per day (not total stars), and repositories with fewer than two
+    snapshots are reported in `awaiting_history`. Sources whose signals have no
+    themes (Hacker News, Reddit) don't take part.
     """
     now = datetime.now(timezone.utc)
     since = now.date() - timedelta(days=window_days - 1)
     cumulative = set(cumulative_sources())
+    language = language.strip().lower() if language and language.strip() else None
 
-    # Each (signal, topic) is ranked by its latest snapshot in the window, except
-    # for cumulative metrics (GitHub stars): those are ranked by growth speed,
-    # measured on the snapshots, and wait until they have two.
-    points: list[SignalPoint] = []
+    # Each (signal, language) is ranked by its latest snapshot in the window,
+    # except for cumulative metrics (GitHub stars): those are ranked by growth
+    # speed, measured on the snapshots, and wait until they have two. The signal
+    # then counts once under each of its themes (the same one under two
+    # languages keeps its best value).
+    points: dict[tuple[int, str], SignalPoint] = {}
+    languages_by_theme: dict[str, Counter] = {}
     awaiting: Counter = Counter()
     for entry in window_series(
         db,
         since,
         signal_type.value if signal_type else None,
+        topic=language,
         exclude_sources=non_analytics_sources(),
     ).values():
         row = entry["latest"]
+        if not row.themes:
+            continue
         rank_value = None
         if row.source in cumulative:
             speed = velocity_per_day(entry["points"], settings.signals_velocity_min_days)
@@ -238,12 +252,13 @@ def trending_topics(
                 awaiting[row.source] += 1
                 continue
             rank_value = speed["per_day"]
-        points.append(
-            SignalPoint(
+        for theme in row.themes:
+            languages_by_theme.setdefault(theme, Counter())[row.topic] += 1
+            point = SignalPoint(
                 signal_id=row.signal_id,
                 source=row.source,
                 signal_type=row.signal_type,
-                topic=row.topic,
+                topic=theme,
                 title=row.title,
                 url=row.url,
                 metric=row.metric,
@@ -251,9 +266,11 @@ def trending_topics(
                 published_at=row.published_at,
                 rank_value=rank_value,
             )
-        )
+            key = (row.signal_id, theme)
+            if key not in points or point.value > points[key].value:
+                points[key] = point
     result = score_topics(
-        points,
+        points.values(),
         now,
         ScoringConfig(
             half_life_days=settings.signals_decay_half_life_days,
@@ -263,7 +280,11 @@ def trending_topics(
             min_sample=settings.signals_percentile_min_sample,
         ),
     )
-    # Stacks are the topics. Demand only reorders: it never makes a topic trending.
+    for topic in result["topics"]:
+        counts = languages_by_theme[topic["topic"]]
+        topic["languages"] = [lang for lang, _ in sorted(counts.items(), key=lambda c: (-c[1], c[0]))]
+    # Demand is a figure per stack (language) and the topics are now themes, so no
+    # theme gets one for now: scores stay as they are.
     demand = compute_demand(latest_readings(db), market_config_from_settings(settings))["stacks"]
     topics = blend_demand(
         result["topics"],
@@ -274,6 +295,7 @@ def trending_topics(
         topics = [t for t in topics if t["trending"]]
     return TrendingOut(
         window_days=window_days,
+        language=language,
         generated_at=now,
         demand_weight=settings.signals_demand_weight,
         sources_scored=result["sources_scored"],

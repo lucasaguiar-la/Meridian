@@ -150,8 +150,9 @@ def test_no_points_gives_empty_result():
 
 # --- endpoint ---------------------------------------------------------------
 
-def _seed(db, source, topic, first_id, metrics, snapshot_date, published_at, earlier=None):
-    """Seed signals with a snapshot on `snapshot_date`.
+def _seed(db, source, topic, first_id, metrics, snapshot_date, published_at, earlier=None,
+          theme=None):
+    """Seed signals (searched under language `topic`, themed `theme`) with a snapshot on `snapshot_date`.
 
     `earlier` = (date, metrics) adds an older snapshot per signal, which GitHub
     (a cumulative metric) needs to have a growth speed.
@@ -161,7 +162,7 @@ def _seed(db, source, topic, first_id, metrics, snapshot_date, published_at, ear
         db.add(
             SignalRecord(
                 id=sid, source=source, signal_type="trend", title=f"{source}{i}",
-                url=f"https://{source}/{topic}/{i}", tags=[topic], metric=metric,
+                url=f"https://{source}/{topic}/{i}", tags=[topic], themes=[theme or topic], metric=metric,
                 metric_label="m", published_at=published_at,
             )
         )
@@ -191,18 +192,18 @@ def test_trending_endpoint_end_to_end(db_session):
     _seed(db_session, "github", "go", 200, [5, 4, 3, 2, 1], today, published,
           earlier=(before, [5, 4, 3, 2, 1]))
 
-    out = trending_topics(window_days=7, limit=20, trending_only=False, signal_type=None, db=db_session)
+    out = trending_topics(window_days=7, limit=20, trending_only=False, signal_type=None, language=None, db=db_session)
     assert out.sources_scored == ["github", "stackoverflow"]
     assert out.awaiting_history == []
-    python = next(t for t in out.data if t.topic == "python")
-    go = next(t for t in out.data if t.topic == "go")
+    python = next(t for t in out.data if t.theme == "python")
+    go = next(t for t in out.data if t.theme == "go")
     assert python.trending is True and python.source_count == 2
     assert go.trending is False
 
-    only = trending_topics(window_days=7, limit=20, trending_only=True, signal_type=None, db=db_session)
-    assert [t.topic for t in only.data] == ["python"]
+    only = trending_topics(window_days=7, limit=20, trending_only=True, signal_type=None, language=None, db=db_session)
+    assert [t.theme for t in only.data] == ["python"]
 
-    one = trending_topics(window_days=7, limit=1, trending_only=False, signal_type=None, db=db_session)
+    one = trending_topics(window_days=7, limit=1, trending_only=False, signal_type=None, language=None, db=db_session)
     assert len(one.data) == 1
 
 
@@ -210,13 +211,13 @@ def test_trending_endpoint_window_uses_snapshot_date_and_latest_snapshot(db_sess
     today = datetime.now(timezone.utc).date()
     published = datetime.now(timezone.utc)
     _seed(db_session, "stackoverflow", "python", 1, [5, 4, 3, 2, 1], today - timedelta(days=30), published)
-    out = trending_topics(window_days=7, limit=20, trending_only=False, signal_type=None, db=db_session)
+    out = trending_topics(window_days=7, limit=20, trending_only=False, signal_type=None, language=None, db=db_session)
     assert out.data == [] and out.sources_scored == []
 
     # A newer snapshot of signal 1 inside the window supersedes the old metric.
     db_session.add(SignalSnapshot(id=900, signal_id=1, topic="python", snapshot_date=today, metric=999))
     db_session.commit()
-    out = trending_topics(window_days=60, limit=20, trending_only=False, signal_type=None, db=db_session)
+    out = trending_topics(window_days=60, limit=20, trending_only=False, signal_type=None, language=None, db=db_session)
     top = out.data[0].sources[0].top_signal
     assert top.metric == 999 and top.velocity_per_day is None
     assert out.data[0].sources[0].basis == "metric"
@@ -231,7 +232,7 @@ def test_github_is_ranked_by_growth_speed_not_total_stars(db_session):
           earlier=(before, [900, 100, 50, 40, 30]))
     _seed(db_session, "stackoverflow", "python", 100, [30, 20, 10, 9, 8], today, published)
 
-    out = trending_topics(window_days=7, limit=20, trending_only=False, signal_type=None, db=db_session)
+    out = trending_topics(window_days=7, limit=20, trending_only=False, signal_type=None, language=None, db=db_session)
     github = next(s for s in out.data[0].sources if s.source == "github")
     assert github.basis == "velocity"
     assert github.top_signal.velocity_per_day == 10.0  # (140 - 100) / 4 days
@@ -245,7 +246,7 @@ def test_github_signals_without_two_snapshots_wait_for_history(db_session):
     published = datetime.now(timezone.utc)
     _seed(db_session, "github", "python", 1, [5, 4, 3, 2, 1], today, published)  # one snapshot each
     _seed(db_session, "stackoverflow", "python", 100, [30, 20, 10, 9, 8], today, published)
-    out = trending_topics(window_days=7, limit=20, trending_only=False, signal_type=None, db=db_session)
+    out = trending_topics(window_days=7, limit=20, trending_only=False, signal_type=None, language=None, db=db_session)
     assert [a.model_dump() for a in out.awaiting_history] == [{"source": "github", "signals": 5}]
     assert out.sources_scored == ["stackoverflow"]  # github has no speed yet
 

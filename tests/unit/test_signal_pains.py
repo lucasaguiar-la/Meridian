@@ -14,12 +14,13 @@ TODAY = NOW.date()
 
 
 def _add(db, sid, source="github_issues", topic="python", thumbs=10, total=None, comments=0,
-         collected_at=NOW, tags=None, signal_type="pain"):
+         collected_at=NOW, tags=None, signal_type="pain", themes=None):
     issues = source == "github_issues"
     db.add(
         SignalRecord(
             id=sid, source=source, signal_type=signal_type, title=f"s{sid}",
             url=f"https://github.com/o/r{sid}/issues/{sid}", tags=tags or [topic],
+            themes=themes or [topic],
             metric=thumbs, metric_label="thumbs_up",
             reactions_total=(thumbs if total is None else total) if issues else None,
             comments_count=comments if issues else None,
@@ -96,9 +97,9 @@ def test_issues_stay_out_of_trending_growth_and_rising(db_session):
 
     def trending():
         out = trending_topics(
-            window_days=7, limit=20, trending_only=False, signal_type=None, db=db_session
+            window_days=7, limit=20, trending_only=False, signal_type=None, language=None, db=db_session
         )
-        return out.sources_scored, [(t.topic, t.signal_score) for t in out.data]
+        return out.sources_scored, [(t.theme, t.signal_score) for t in out.data]
 
     before = trending()
     for i in range(10, 16):

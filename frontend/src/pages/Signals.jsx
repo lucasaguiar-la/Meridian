@@ -11,7 +11,7 @@ import Spinner from '../components/Spinner'
 import EmptyState from '../components/EmptyState'
 
 const TABS = [
-  { value: 'trending', label: 'Trending', hint: 'Tópicos corroborados por várias fontes' },
+  { value: 'trending', label: 'Trending', hint: 'Temas corroborados por várias fontes' },
   { value: 'rising', label: 'Em ascensão', hint: 'Repositórios que mais ganham estrelas por dia' },
   { value: 'pains', label: 'Dores', hint: 'Feature requests abertas com mais reações' },
 ]
@@ -181,7 +181,9 @@ function TopicCard({ topic, rank }) {
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2 flex-wrap min-w-0">
           <span className="text-lava font-mono text-xs shrink-0">#{rank}</span>
-          <LanguageBadge language={topic.topic} />
+          <span className="px-2 py-0.5 rounded text-xs font-medium bg-raised text-paper border border-edge">
+            {topic.theme}
+          </span>
           {topic.trending && (
             <span className="px-2 py-0.5 rounded text-xs font-medium bg-lava-dim text-lava border border-lava/30">
               trending
@@ -199,15 +201,14 @@ function TopicCard({ topic, rank }) {
 
       <ScoreBar value={topic.score} />
 
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-soft">
-        <span>
-          sinal <span className="font-mono text-paper tabular">{fmtScore(topic.signal_score)}</span>
-        </span>
-        <span>
-          demanda{' '}
-          <span className="font-mono text-paper tabular">{fmtScore(topic.demand_score)}</span>
-        </span>
-      </div>
+      {topic.languages.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-soft">
+          <span>em</span>
+          {topic.languages.slice(0, 6).map((l) => (
+            <LanguageBadge key={l} language={l} />
+          ))}
+        </div>
+      )}
 
       {sources.length > 0 && (
         <ul className="divide-y divide-edge border-t border-edge">
@@ -217,7 +218,7 @@ function TopicCard({ topic, rank }) {
                 className={`font-mono w-28 shrink-0 truncate ${
                   s.corroborates ? 'text-paper' : 'text-soft'
                 }`}
-                title={s.corroborates ? 'corrobora o tópico' : 'abaixo do limiar'}
+                title={s.corroborates ? 'corrobora o tema' : 'abaixo do limiar'}
               >
                 {s.corroborates ? '●' : '○'} {s.source}
               </span>
@@ -243,12 +244,13 @@ function TopicCard({ topic, rank }) {
   )
 }
 
-function TrendingTab() {
+function TrendingTab({ languages }) {
   const [windowDays, setWindowDays] = useState(7)
   const [onlyTrending, setOnlyTrending] = useState(false)
+  const [language, setLanguage] = useState('')
   const { data, loading, error, retry } = useFetch(
-    () => getSignalsTrending(windowDays, onlyTrending, 30),
-    [windowDays, onlyTrending],
+    () => getSignalsTrending(windowDays, onlyTrending, 30, language || undefined),
+    [windowDays, onlyTrending, language],
   )
 
   const topics = data?.data ?? []
@@ -265,6 +267,7 @@ function TrendingTab() {
         }
       >
         <Segmented options={WINDOW_OPTIONS} value={windowDays} onChange={setWindowDays} />
+        <LanguageSelect languages={languages} value={language} onChange={setLanguage} />
         <label className="flex items-center gap-2 text-xs text-soft bg-raised border border-edge rounded-lg px-3 py-1 cursor-pointer select-none">
           <input
             type="checkbox"
@@ -282,13 +285,13 @@ function TrendingTab() {
         <ErrorState onRetry={retry} />
       ) : topics.length === 0 ? (
         <EmptyState
-          message="Nenhum tópico pontuado nesta janela."
-          hint="Os tópicos aparecem quando as fontes de sinais têm amostra suficiente. Aguarde os próximos ciclos de coleta."
+          message="Nenhum tema pontuado nesta janela."
+          hint="Os temas aparecem quando as fontes de sinais têm amostra suficiente. Aguarde os próximos ciclos de coleta."
         />
       ) : (
         <div className="grid gap-3">
           {topics.map((t, i) => (
-            <TopicCard key={t.topic} topic={t} rank={i + 1} />
+            <TopicCard key={t.theme} topic={t} rank={i + 1} />
           ))}
         </div>
       )}
@@ -307,9 +310,6 @@ function TrendingTab() {
               histórico para medir velocidade
             </p>
           ))}
-          {data?.demand_weight > 0 && (
-            <p>Demanda do mercado de trabalho pesa {Math.round(data.demand_weight * 100)}% no score final.</p>
-          )}
         </div>
       )}
     </div>
@@ -538,7 +538,7 @@ export default function Signals() {
         ))}
       </div>
 
-      {tab === 'trending' && <TrendingTab />}
+      {tab === 'trending' && <TrendingTab languages={languages} />}
       {tab === 'rising' && <RisingTab languages={languages} />}
       {tab === 'pains' && <PainsTab languages={languages} />}
     </div>

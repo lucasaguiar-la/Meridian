@@ -30,6 +30,7 @@ def window_series(
             SignalRecord.title,
             SignalRecord.url,
             SignalRecord.tags,
+            SignalRecord.themes,
             SignalRecord.metric_label,
             SignalRecord.published_at,
         )

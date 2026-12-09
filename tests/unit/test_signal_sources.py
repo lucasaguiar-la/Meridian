@@ -277,11 +277,11 @@ def test_devto_maps_articles_filtering_by_tag_with_v1_header():
     first, second = signals
     assert first.source == "devto" and first.type is SignalType.TREND
     assert first.tags == ("python", "tutorial")
-    assert first.themes == ("tutorial",)
+    assert first.themes == ()  # `tutorial` is generic
     assert first.metric == 120 and first.metric_label == "reactions"
     assert first.published_at == datetime(2026, 11, 20, 10, 0, tzinfo=timezone.utc)
     assert second.tags == ("python", "beginners")  # comma string accepted
-    assert second.themes == ("beginners",)
+    assert second.themes == ()
     assert second.metric == 0
 
 

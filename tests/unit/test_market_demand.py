@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from pydantic import ValidationError
@@ -203,23 +203,19 @@ def test_languages_endpoint_includes_demand_score(db_session):
     assert rows["Zig"]["demand_score"] is None
 
 
-def test_trending_uses_demand_but_not_for_the_trending_flag(db_session, monkeypatch):
-    from config.settings import settings
-    from datetime import timedelta
-
-    monkeypatch.setattr(settings, "signals_demand_weight", 0.15)
+def test_trending_themes_get_no_demand_score(db_session):
+    """Demand is a figure per stack (language), and trending now ranks themes."""
     _seed_market(db_session)
     now = datetime.now(timezone.utc)
     today = now.date()
     next_id = 1
-    # Two sources with five signals each, python and rust equally strong in signals.
     for source in ("github", "devto"):
         for lang in ("python", "rust"):
             for rank in range(5):
                 db_session.add(SignalRecord(
                     id=next_id, source=source, signal_type="trend", title="t",
-                    url=f"https://{source}/{lang}/{rank}", tags=[lang], metric=100 + rank,
-                    metric_label="m", published_at=now - timedelta(days=1)))
+                    url=f"https://{source}/{lang}/{rank}", tags=[lang], themes=["llm"],
+                    metric=100 + rank, metric_label="m", published_at=now - timedelta(days=1)))
                 db_session.add(SignalSnapshot(
                     id=next_id, signal_id=next_id, topic=lang, snapshot_date=today,
                     metric=100 + rank))
@@ -230,15 +226,9 @@ def test_trending_uses_demand_but_not_for_the_trending_flag(db_session, monkeypa
                 next_id += 1
     db_session.commit()
 
-    out = trending_topics(window_days=7, limit=20, trending_only=False, signal_type=None, db=db_session)
-    assert out.demand_weight == 0.15
-    by_topic = {t.topic: t for t in out.data}
-    assert by_topic["python"].demand_score > by_topic["rust"].demand_score
-    assert by_topic["python"].score > by_topic["rust"].score  # same signals, more demand
-    assert by_topic["python"].signal_score == by_topic["rust"].signal_score
-    assert by_topic["python"].trending and by_topic["rust"].trending
-
-    monkeypatch.setattr(settings, "signals_demand_weight", 0.0)
-    flat = trending_topics(window_days=7, limit=20, trending_only=False, signal_type=None, db=db_session)
-    scores = {t.topic: t.score for t in flat.data}
-    assert scores["python"] == scores["rust"]
+    out = trending_topics(
+        window_days=7, limit=20, trending_only=False, signal_type=None, language=None, db=db_session
+    )
+    [llm] = out.data
+    assert llm.theme == "llm" and llm.languages == ["python", "rust"]
+    assert llm.demand_score is None and llm.score == llm.signal_score

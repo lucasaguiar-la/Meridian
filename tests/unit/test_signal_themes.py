@@ -1,10 +1,17 @@
 from datetime import datetime, timedelta, timezone
 
-from api.routers.signals import list_signals
+import pytest
+
+from api.routers.signals import list_signals, trending_topics
 from collector.signals import pipeline
 from collector.signals.base import Signal, SignalType
-from collector.signals.themes import extract_themes
-from db.models import SignalRecord
+from collector.signals.themes import (
+    GENERIC_THEMES,
+    KNOWN_LANGUAGE_TAGS,
+    SYNONYMS,
+    extract_themes,
+)
+from db.models import SignalRecord, SignalSnapshot
 
 NOW = datetime(2026, 11, 20, tzinfo=timezone.utc)
 
@@ -19,7 +26,7 @@ def test_themes_are_lowercased_stripped_and_unique():
 
 
 def test_configured_languages_beyond_the_known_ones_are_dropped():
-    assert extract_themes(["ruby", "rails"], languages=["ruby"]) == ("rails",)
+    assert extract_themes(["gleam", "wisp"], languages=["gleam"]) == ("wisp",)
 
 
 def test_default_languages_come_from_the_settings(monkeypatch):
@@ -62,3 +69,114 @@ def test_list_filters_by_theme_not_by_tag(db_session):
     )
     assert [s.title for s in out.data] == ["s1"]
     assert out.data[0].themes == ["llm"]
+
+
+# --- normalization ----------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "tags, expected",
+    [
+        (["llm", "LLMs", "large-language-models"], ("llm",)),
+        (["k8s", "kubernetes"], ("kubernetes",)),
+        (["Machine Learning", "machinelearning", "ML"], ("machine-learning",)),
+        (["ai-agents", "ai-agent", "agents", "agentic-ai"], ("ai-agents",)),
+        (["mcp", "mcp-server", "Model_Context_Protocol"], ("mcp",)),
+        (["coding-agent", "coding-agents"], ("coding-agents",)),
+    ],
+)
+def test_synonyms_become_one_theme(tags, expected):
+    assert extract_themes(tags, languages=[]) == expected
+
+
+def test_generic_tags_are_not_themes():
+    tags = ["webdev", "Beginners", "open-source", "opensource", "showdev", "fastapi"]
+    assert extract_themes(tags, languages=[]) == ("fastapi",)
+
+
+def test_languages_that_are_not_searched_are_still_languages():
+    assert extract_themes(["php", "css", "laravel", "html", "python3"], languages=[]) == ("laravel",)
+
+
+def test_a_synonym_of_a_generic_tag_is_dropped_too():
+    assert extract_themes(["opensource", "oss"], languages=[]) == ()
+
+
+def test_the_vocabularies_do_not_contradict_each_other():
+    canonical = set(SYNONYMS.values())
+    assert not canonical & GENERIC_THEMES  # a canonical theme must survive the filter
+    assert not canonical & KNOWN_LANGUAGE_TAGS
+    assert not set(SYNONYMS) & KNOWN_LANGUAGE_TAGS  # a variant would be dropped before mapping
+    assert not set(SYNONYMS) & canonical  # one hop only: normalizing twice changes nothing
+    for theme in canonical:
+        assert extract_themes([theme], languages=[]) == (theme,)
+
+
+# --- trending by theme ------------------------------------------------------------
+
+def _seed(db, first_id, source, language, themes, metrics, *, earlier=False):
+    today = datetime.now(timezone.utc).date()
+    now = datetime.now(timezone.utc)
+    for i, metric in enumerate(metrics):
+        sid = first_id + i
+        db.add(SignalRecord(
+            id=sid, source=source, signal_type="trend", title=f"{source}-{language}-{i}",
+            url=f"https://{source}/{language}/{sid}", tags=[language, *themes], themes=themes,
+            metric=metric, metric_label="m", published_at=now - timedelta(days=1)))
+        db.add(SignalSnapshot(id=sid, signal_id=sid, topic=language, snapshot_date=today,
+                              metric=metric))
+        if earlier:  # GitHub is ranked by growth speed: it needs a second day
+            db.add(SignalSnapshot(id=10_000 + sid, signal_id=sid, topic=language,
+                                  snapshot_date=today - timedelta(days=2), metric=metric - 5))
+    db.commit()
+
+
+def _trending(db, language=None, trending_only=False):
+    return trending_topics(
+        window_days=7, limit=20, trending_only=trending_only, signal_type=None,
+        language=language, db=db,
+    )
+
+
+def test_trending_groups_signals_by_theme_across_languages(db_session):
+    # `llm` is backed by a Python repository set and a Go article set: two sources, two languages.
+    _seed(db_session, 1, "github", "python", ["llm"], [90, 80, 70, 60, 50], earlier=True)
+    _seed(db_session, 100, "devto", "go", ["llm"], [90, 80, 70, 60, 50])
+    _seed(db_session, 200, "devto", "go", ["cli"], [9, 8, 7, 6, 5])
+
+    out = _trending(db_session)
+    by_theme = {t.theme: t for t in out.data}
+    assert set(by_theme) == {"llm", "cli"}
+    assert by_theme["llm"].languages == ["go", "python"]
+    assert by_theme["llm"].source_count == 2 and by_theme["llm"].trending
+    assert by_theme["cli"].languages == ["go"]
+    assert [t.theme for t in _trending(db_session, trending_only=True).data] == ["llm"]
+
+
+def test_one_signal_counts_once_per_theme_and_once_across_languages(db_session):
+    _seed(db_session, 1, "devto", "python", ["llm", "agents"], [50, 40, 30, 20, 10])
+    # The same article found again under another language.
+    db_session.add(SignalSnapshot(
+        id=900, signal_id=1, topic="go", snapshot_date=datetime.now(timezone.utc).date(), metric=50))
+    db_session.commit()
+
+    out = _trending(db_session)
+    llm = next(t for t in out.data if t.theme == "llm")
+    assert llm.sources[0].signal_count == 5  # not 6
+    assert llm.languages == ["python", "go"]  # python has 5 of its signals, go 1
+    assert {t.theme for t in out.data} == {"llm", "agents"}
+
+
+def test_language_filter_keeps_only_that_languages_signals(db_session):
+    _seed(db_session, 1, "devto", "python", ["llm"], [50, 40, 30, 20, 10])
+    _seed(db_session, 100, "devto", "go", ["cli"], [50, 40, 30, 20, 10])
+
+    out = _trending(db_session, language=" Python ")
+    assert out.language == "python"
+    assert [t.theme for t in out.data] == ["llm"]
+    assert _trending(db_session, language="rust").data == []
+
+
+def test_signals_without_themes_stay_out_of_the_theme_ranking(db_session):
+    _seed(db_session, 1, "hackernews", "python", [], [50, 40, 30, 20, 10])
+    out = _trending(db_session)
+    assert out.data == [] and out.sources_scored == []
