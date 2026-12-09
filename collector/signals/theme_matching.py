@@ -10,6 +10,7 @@ A title match is a guess, so it is kept conservative:
 
 - whole words only: the match can't start or end inside a word, and `+` and `#`
   count as part of one. `llm` is in "LLMs for code" but not in "fullmllm";
+- a plural also matches (`CLIs` is `cli`), for terms of three letters or more;
 - hyphens match spaces (`claude-code` is "Claude Code", `self-hosted` is
   "self hosted") and the synonyms of a theme match it (`k8s` is `kubernetes`,
   `Postgres` is `postgresql`);
@@ -75,7 +76,8 @@ class ThemeMatcher:
                     alternatives.append((len(exact), re.escape(exact)))
                     self._theme_of[exact] = theme
                 else:  # a synonym of an exact-case theme (`reactjs`) is not ambiguous
-                    alternatives.append((len(variant), f"(?i:{_surface_form(variant)})"))
+                    plural = "s?" if len(variant) >= 3 and not variant.endswith("s") else ""
+                    alternatives.append((len(variant), f"(?i:{_surface_form(variant)}{plural})"))
                     self._theme_of[variant] = theme
         # Longest first, so the regex prefers "claude code" to "claude".
         alternatives.sort(key=lambda a: (-a[0], a[1]))
@@ -96,6 +98,8 @@ class ThemeMatcher:
             text = hit.group(0)
             key = text if text in self._theme_of else re.sub(r"[-\s]", "-", text.lower())
             theme = self._theme_of.get(key)
+            if theme is None and key.endswith("s"):  # a plural: `clis`
+                theme = self._theme_of.get(key[:-1])
             if theme:
                 found.append(theme)
         return tuple(dict.fromkeys(found))

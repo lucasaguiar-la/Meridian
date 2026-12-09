@@ -1,0 +1,524 @@
+{
+  "description": "Real signals collected by Meridian, with the themes a person expects for each. Regression set for theme extraction; the Phase 3 LLM labelling is evaluated against it and refines these labels instead of starting from nothing.",
+  "how_to_label": "expected_themes is written from the title and the tags, not from the code's output. Languages are not themes; generic tags (webdev, beginners...) are not themes; synonyms are one canonical theme (see collector/signals/themes.py). For Hacker News only themes in `vocabulary` can be found.",
+  "vocabulary": [
+    "agent-orchestration",
+    "agent-skills",
+    "ai",
+    "ai-agents",
+    "ai-coding",
+    "android",
+    "anthropic",
+    "antigravity",
+    "api",
+    "architecture",
+    "automation",
+    "aws",
+    "backend",
+    "benchmark",
+    "blockchain",
+    "browser-automation",
+    "claude",
+    "claude-code",
+    "claude-code-plugin",
+    "claude-skills",
+    "cli",
+    "code-review",
+    "codex",
+    "codex-plugin",
+    "coding-agents",
+    "cross-platform",
+    "cursor",
+    "database",
+    "debugging",
+    "deepseek",
+    "deepseek-harness",
+    "design-system",
+    "desktop-app",
+    "developer-tools",
+    "devops",
+    "docker",
+    "dsh",
+    "dsh-plugin",
+    "electron",
+    "fastapi",
+    "fintech",
+    "gamedev",
+    "gemini",
+    "git",
+    "hackathon",
+    "hermes-agent",
+    "ios",
+    "jev",
+    "kiro",
+    "kubernetes",
+    "laravel",
+    "lazy-loading",
+    "linux",
+    "llm",
+    "local-first",
+    "machine-learning",
+    "macos",
+    "markdown",
+    "mcp",
+    "microfrontends",
+    "multi-agent",
+    "nextjs",
+    "nodejs",
+    "openai",
+    "openclaw",
+    "opencode",
+    "pandas",
+    "performance",
+    "pi",
+    "postgresql",
+    "privacy",
+    "pyo3",
+    "python-import",
+    "pytorch",
+    "rag",
+    "react",
+    "security",
+    "self-hosted",
+    "seo",
+    "skills",
+    "sqlite",
+    "sre",
+    "tauri",
+    "terminal",
+    "testing",
+    "threejs",
+    "tui",
+    "vision-language-model",
+    "vue",
+    "webassembly",
+    "windows"
+  ],
+  "signals": [
+    {
+      "id": "github-2060",
+      "source": "github",
+      "language": "python",
+      "title": "runesleo/x-reader — Universal content reader MCP Server for 10+ platforms",
+      "url": "https://github.com/runesleo/x-reader",
+      "tags": [
+        "python",
+        "ai-agents",
+        "content-extraction",
+        "mcp",
+        "mcp-server",
+        "twitter",
+        "web-scraping",
+        "youtube"
+      ],
+      "expected_themes": [
+        "ai-agents",
+        "content-extraction",
+        "mcp",
+        "twitter",
+        "web-scraping",
+        "youtube"
+      ]
+    },
+    {
+      "id": "github-2065",
+      "source": "github",
+      "language": "python",
+      "title": "boringmarketer/boring-marketing-skills — 32 free marketing skills for your AI agent: research, positioning, copy, pages, SEO, AI search, ads, email and content, ",
+      "url": "https://github.com/boringmarketer/boring-marketing-skills",
+      "tags": [
+        "python",
+        "agent-skills",
+        "ai-agents",
+        "claude-code",
+        "codex",
+        "copywriting",
+        "local-seo",
+        "marketing",
+        "seo"
+      ],
+      "expected_themes": [
+        "agent-skills",
+        "ai-agents",
+        "claude-code",
+        "codex",
+        "copywriting",
+        "local-seo",
+        "marketing",
+        "seo"
+      ]
+    },
+    {
+      "id": "github-2100",
+      "source": "github",
+      "language": "typescript",
+      "title": "markrahq/markra — A WYSIWYG Markdown editor with native AI. Fully open source. Free to use. Your data stays local.",
+      "url": "https://github.com/markrahq/markra",
+      "tags": [
+        "typescript",
+        "ai-editor",
+        "ai-writing",
+        "desktop-app",
+        "local-first",
+        "markdown-editor",
+        "react",
+        "tauri",
+        "wysiwyg-markdown"
+      ],
+      "expected_themes": [
+        "ai-editor",
+        "ai-writing",
+        "desktop-app",
+        "local-first",
+        "markdown-editor",
+        "react",
+        "tauri",
+        "wysiwyg-markdown"
+      ]
+    },
+    {
+      "id": "github-2464",
+      "source": "github",
+      "language": "python",
+      "title": "claw-eval/claw-eval — Claw-Eval is an evaluation harness for evaluating LLM as agents. All tasks verified by humans.",
+      "url": "https://github.com/claw-eval/claw-eval",
+      "tags": [
+        "python",
+        "agent",
+        "harness",
+        "llm",
+        "openclaw"
+      ],
+      "expected_themes": [
+        "ai-agents",
+        "harness",
+        "llm",
+        "openclaw"
+      ],
+      "note": "`agent` is a spelling of ai-agents"
+    },
+    {
+      "id": "github-3704",
+      "source": "github",
+      "language": "rust",
+      "title": "matthart1983/syswatch — System diagnostics in your terminal. Investigate resource use and revisit recent activity on macOS and Linux.",
+      "url": "https://github.com/matthart1983/syswatch",
+      "tags": [
+        "rust",
+        "cli",
+        "diagnostics",
+        "linux",
+        "macos",
+        "ratatui",
+        "system-monitor",
+        "terminal",
+        "tui"
+      ],
+      "expected_themes": [
+        "cli",
+        "diagnostics",
+        "linux",
+        "macos",
+        "ratatui",
+        "system-monitor",
+        "terminal",
+        "tui"
+      ]
+    },
+    {
+      "id": "github-4026",
+      "source": "github",
+      "language": "typescript",
+      "title": "antfu/img-auto-parallax — An <img> drop-in WebComponent that brings any photo to life with depth and parallax effects, right on the device.",
+      "url": "https://github.com/antfu/img-auto-parallax",
+      "tags": [
+        "typescript",
+        "depth-estimation",
+        "photo-gallery",
+        "vgpu",
+        "webcomponents",
+        "webgl",
+        "webgpu"
+      ],
+      "expected_themes": [
+        "depth-estimation",
+        "photo-gallery",
+        "vgpu",
+        "webcomponents",
+        "webgl",
+        "webgpu"
+      ]
+    },
+    {
+      "id": "devto-102",
+      "source": "devto",
+      "language": "python",
+      "title": "Non Liquet: Building an Auditor That Admits What It Can't See",
+      "url": "https://dev.to/kenwalger/non-liquet-building-an-auditor-that-admits-what-it-cant-see-2pki",
+      "tags": [
+        "python",
+        "opensource",
+        "seo",
+        "showdev"
+      ],
+      "expected_themes": [
+        "seo"
+      ]
+    },
+    {
+      "id": "devto-115",
+      "source": "devto",
+      "language": "python",
+      "title": "Stop Using `os.path` in Python (Use pathlib Instead)",
+      "url": "https://dev.to/sameerqaiser17/stop-using-ospath-in-python-use-pathlib-instead-gf",
+      "tags": [
+        "python",
+        "beginners",
+        "productivity",
+        "codenewbie"
+      ],
+      "expected_themes": [],
+      "note": "only generic tags: no theme at all"
+    },
+    {
+      "id": "devto-129",
+      "source": "devto",
+      "language": "javascript",
+      "title": "Understanding Race Conditions in React: When API Responses Arrive Out of Order",
+      "url": "https://dev.to/sneha_kumari/understanding-race-conditions-in-react-when-api-responses-arrive-out-of-order-50kb",
+      "tags": [
+        "javascript",
+        "react",
+        "webdev",
+        "beginners"
+      ],
+      "expected_themes": [
+        "react"
+      ]
+    },
+    {
+      "id": "devto-147",
+      "source": "devto",
+      "language": "typescript",
+      "title": "A neural network that learned truco from scratch in 36 minutes",
+      "url": "https://dev.to/rfoel/a-neural-network-that-learned-truco-from-scratch-in-36-minutes-2j88",
+      "tags": [
+        "typescript",
+        "machinelearning",
+        "ai",
+        "gamedev"
+      ],
+      "expected_themes": [
+        "machine-learning",
+        "ai",
+        "gamedev"
+      ]
+    },
+    {
+      "id": "devto-152",
+      "source": "devto",
+      "language": "typescript",
+      "title": "Your Users Click \"Regenerate\". Are You Paying Twice?",
+      "url": "https://dev.to/kristinz/your-users-click-regenerate-are-you-paying-twice-132h",
+      "tags": [
+        "typescript",
+        "webdev",
+        "llm",
+        "agents"
+      ],
+      "expected_themes": [
+        "llm",
+        "ai-agents"
+      ]
+    },
+    {
+      "id": "devto-3130",
+      "source": "devto",
+      "language": "python",
+      "title": "I Let an AI Agent Fix My Public Data Pipeline. It Quietly Dropped 38% of Rows",
+      "url": "https://dev.to/galadev/i-let-an-ai-agent-fix-my-public-data-pipeline-it-quietly-dropped-38-of-rows-57ol",
+      "tags": [
+        "python",
+        "ai",
+        "agents",
+        "discuss"
+      ],
+      "expected_themes": [
+        "ai",
+        "ai-agents"
+      ]
+    },
+    {
+      "id": "devto-5755",
+      "source": "devto",
+      "language": "python",
+      "title": "🫣️ Losing to the Terminal: Situational Executions 🤣️",
+      "url": "https://dev.to/annavi11arrea1/losing-to-the-terminal-situational-executions-3cd9",
+      "tags": [
+        "python",
+        "bash",
+        "cli",
+        "php"
+      ],
+      "expected_themes": [
+        "cli"
+      ],
+      "note": "bash and php are languages, not themes"
+    },
+    {
+      "id": "stackoverflow-3",
+      "source": "stackoverflow",
+      "language": "python",
+      "title": "Trying to df.pivot() after pd.concat() to make a table but I got \"ValueError: Index contains duplicate entries, cannot reshape\"",
+      "url": "https://stackoverflow.com/questions/80019986/trying-to-df-pivot-after-pd-concat-to-make-a-table-but-i-got-valueerror-in",
+      "tags": [
+        "python",
+        "pandas",
+        "dataframe",
+        "pivot"
+      ],
+      "expected_themes": [
+        "pandas",
+        "dataframe",
+        "pivot"
+      ]
+    },
+    {
+      "id": "stackoverflow-2646",
+      "source": "stackoverflow",
+      "language": "python",
+      "title": "transformers, pytorch: fine-tuning some LLMs (~12B parameters) on GPU causes nan grads",
+      "url": "https://stackoverflow.com/questions/80020584/transformers-pytorch-fine-tuning-some-llms-12b-parameters-on-gpu-causes-nan",
+      "tags": [
+        "python",
+        "pytorch",
+        "cuda",
+        "huggingface-transformers"
+      ],
+      "expected_themes": [
+        "pytorch",
+        "cuda",
+        "huggingface-transformers"
+      ]
+    },
+    {
+      "id": "stackoverflow-3419",
+      "source": "stackoverflow",
+      "language": "python",
+      "title": "Can a lazy import be resolved without being replaced?",
+      "url": "https://stackoverflow.com/questions/80020680/can-a-lazy-import-be-resolved-without-being-replaced",
+      "tags": [
+        "python",
+        "namespaces",
+        "python-import",
+        "lazy-loading",
+        "python-3.15"
+      ],
+      "expected_themes": [
+        "namespaces",
+        "python-import",
+        "lazy-loading"
+      ],
+      "note": "python-3.15 is a language version, so the language axis"
+    },
+    {
+      "id": "stackoverflow-4185",
+      "source": "stackoverflow",
+      "language": "javascript",
+      "title": "Does calling getAnalytics initialize the analytics system? (What other side effects might it have?)",
+      "url": "https://stackoverflow.com/questions/80020761/does-calling-getanalytics-initialize-the-analytics-system-what-other-side-effe",
+      "tags": [
+        "javascript",
+        "firebase",
+        "firebase-analytics",
+        "side-effects"
+      ],
+      "expected_themes": [
+        "firebase",
+        "firebase-analytics",
+        "side-effects"
+      ]
+    },
+    {
+      "id": "hackernews-49",
+      "source": "hackernews",
+      "language": "python",
+      "title": "Show HN: Zmb-audit – Zero-dep Python AST auditor for AI-generated dead code",
+      "url": "https://news.ycombinator.com/item?id=50752974",
+      "tags": [],
+      "expected_themes": [
+        "ai"
+      ]
+    },
+    {
+      "id": "hackernews-52",
+      "source": "hackernews",
+      "language": "python",
+      "title": "The PSF Security Roadmap for Python and PyPI",
+      "url": "https://news.ycombinator.com/item?id=50712552",
+      "tags": [],
+      "expected_themes": [
+        "security"
+      ]
+    },
+    {
+      "id": "hackernews-59",
+      "source": "hackernews",
+      "language": "python",
+      "title": "A simple Python implementation of the ReAct pattern for LLMs",
+      "url": "https://news.ycombinator.com/item?id=50756906",
+      "tags": [],
+      "expected_themes": [
+        "llm"
+      ],
+      "note": "`ReAct` is a prompting pattern, not the React library"
+    },
+    {
+      "id": "hackernews-91",
+      "source": "hackernews",
+      "language": "rust",
+      "title": "Show HN: Skeg – A memory-efficient vector database and KV store written in Rust",
+      "url": "https://news.ycombinator.com/item?id=50701903",
+      "tags": [],
+      "expected_themes": [
+        "database"
+      ]
+    },
+    {
+      "id": "hackernews-97",
+      "source": "hackernews",
+      "language": "rust",
+      "title": "Laravel Rust: 18× the throughput of Laravel PHP",
+      "url": "https://news.ycombinator.com/item?id=50719732",
+      "tags": [],
+      "expected_themes": [
+        "laravel"
+      ],
+      "note": "four reposts of this story exist; one title is enough here"
+    },
+    {
+      "id": "hackernews-5361",
+      "source": "hackernews",
+      "language": "rust",
+      "title": "Show HN: Verre, a 14MB Rust UI for Claude Code, Codex, and ACP CLIs",
+      "url": "https://news.ycombinator.com/item?id=50801595",
+      "tags": [],
+      "expected_themes": [
+        "claude-code",
+        "codex",
+        "cli"
+      ],
+      "note": "`CLIs` is the plural of cli; `Claude Code` is one theme, not also `claude`"
+    },
+    {
+      "id": "hackernews-6471",
+      "source": "hackernews",
+      "language": "python",
+      "title": "Python 3.15.3 and 3.14.11 Released with Fixes",
+      "url": "https://news.ycombinator.com/item?id=50817398",
+      "tags": [],
+      "expected_themes": [],
+      "note": "a Python release: the language axis, no theme"
+    }
+  ]
+}

@@ -94,6 +94,14 @@ def test_synonyms_and_spellings_of_a_known_theme_match():
     assert MATCHER.match("Speeding up ML training") == ("machine-learning",)
 
 
+def test_plurals_match_too():
+    matcher = ThemeMatcher({"cli", "git", "mcp", "ai", "kubernetes"})
+    assert matcher.match("Five CLIs for Git") == ("cli", "git")
+    assert matcher.match("Many MCPs, one Kubernetes") == ("mcp", "kubernetes")
+    assert matcher.match("Seven AIs") == ()  # too short for a plural to be safe
+    assert matcher.match("Clinic notes, clisp and Gitsy") == ()  # still whole words only
+
+
 def test_a_synonym_only_matches_when_its_theme_is_known():
     assert ThemeMatcher({"seo"}).match("Running Postgres on K8s") == ()
 

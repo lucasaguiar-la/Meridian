@@ -98,6 +98,17 @@ def test_languages_that_are_not_searched_are_still_languages():
     assert extract_themes(["php", "css", "laravel", "html", "python3"], languages=[]) == ("laravel",)
 
 
+@pytest.mark.parametrize("tag", ["python-3.15", "Python_3.12", "java-21", "go-1.23", "c-17"])
+def test_a_language_version_is_the_language_axis(tag):
+    assert extract_themes([tag, "asyncio"], languages=[]) == ("asyncio",)
+
+
+def test_a_tag_that_starts_with_a_language_but_is_not_a_version_stays():
+    assert extract_themes(["python-import", "rust-analyzer", "go-zero"], languages=[]) == (
+        "python-import", "rust-analyzer", "go-zero",
+    )
+
+
 def test_a_synonym_of_a_generic_tag_is_dropped_too():
     assert extract_themes(["opensource", "oss"], languages=[]) == ()
 

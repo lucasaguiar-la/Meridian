@@ -9,7 +9,8 @@ tag goes through `extract_themes`:
 
 1. it is lowercased and spaces or underscores become hyphens;
 2. a language name (`python`, `cpp`, `php`, `css`...) is dropped: it belongs to
-   the language axis, whether or not that language is one of the searched ones;
+   the language axis, whether or not that language is one of the searched ones,
+   and so is a language version (`python-3.15`, `java-21`);
 3. a synonym becomes its canonical theme (`SYNONYMS`);
 4. a generic tag (`webdev`, `beginners`, `opensource`...) is dropped
    (`GENERIC_THEMES`): it says nothing about what the item is.
@@ -129,6 +130,9 @@ def extract_themes(
     for tag in tags:
         theme = _clean(tag)
         if not theme or theme in excluded:
+            continue
+        language, _, version = theme.partition("-")
+        if language in excluded and version[:1].isdigit():  # python-3.15, java-21
             continue
         theme = SYNONYMS.get(theme, theme)
         if theme in GENERIC_THEMES or theme in excluded:
