@@ -123,12 +123,22 @@ pip install -r requirements.txt
 cp .env.example .env
 # Defina DATABASE_URL e GITHUB_TOKEN
 
+# Faça um backup do banco antes se ele já tem dados (veja "Atualizando" abaixo)
 # Rodar as migrations
 alembic upgrade head
 
 # Iniciar a API com auto-reload
 uvicorn api.main:app --reload --port 8000
 ```
+
+**Atualizando.** Faça um backup do banco antes do `alembic upgrade head` (o compose roda o comando toda vez que a API sobe). A migration **009 reescreve o `signals.themes` de todos os sinais já guardados do GitHub, dev.to e Stack Overflow** a partir das tags (sinônimos unidos, tags genéricas e linguagens extras descartadas), e os valores antigos não são mantidos: o downgrade dela não faz nada. Gere um dump antes e guarde até os novos rankings parecerem certos:
+
+```bash
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > meridian-backup-$(date +%F).sql
+# restaurar: docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < meridian-backup-<data>.sql
+```
+
+A coluna `tags` nunca é alterada, então os temas podem ser recalculados a partir dela depois de mudar o mapa de sinônimos ou a lista de genéricas (`collector/signals/themes.py`).
 
 Rodar uma única coleta manualmente:
 
@@ -195,7 +205,7 @@ npm run preview   # servir o build localmente
 | GET | `/signals/sources` | Fontes de sinais com estado (`enabled`, `configured`) |
 | GET | `/signals/growth` | Crescimento semanal de um tema (`topic`, `weeks`, `source`, `type`), uma série por fonte |
 | GET | `/signals/rising` | Repositórios ordenados pela velocidade de crescimento, em estrelas por dia, medida nos nossos snapshots (`topic`, `window_days`, `limit`) |
-| GET | `/signals/trending` | Temas ranqueados entre fontes (`window_days`, `limit`, `trending_only`, `type`, `language`), com `trending` e detalhe por fonte |
+| GET | `/signals/trending` | Temas ranqueados entre fontes (`window_days`, `limit`, `trending_only`, `type`, `language`, `category`), com `trending`, `languages` e detalhe por fonte, mais as `categories` que servem de filtro |
 | GET | `/signals/free-space` | Histórico das checagens de espaço livre (`keyword`, `limit`) |
 | POST | `/signals/free-space` | Checa uma palavra-chave: conta os repositórios que já a cobrem e acha o maior concorrente. Exige o cabeçalho `X-Admin-Token` |
 | POST | `/signals/collect` | Roda agora as fontes ligadas e devolve o resultado por fonte |
@@ -233,7 +243,9 @@ A fonte GitHub só olha repositórios criados e com push dentro das janelas conf
 
 **Histórico e crescimento.** A tabela `signals` guarda cada item uma vez; a cada coleta, `signal_snapshots` grava uma linha por (sinal, tema, dia) com a métrica do dia. `GET /signals/growth?topic=python&weeks=8` agrupa esses snapshots por semana ISO (segunda a domingo) e devolve, por fonte, a quantidade de sinais, a soma da métrica e a variação % contra a semana anterior. O cálculo é por fonte porque as métricas têm unidades diferentes, e a semana atual vem marcada como `partial`. Para ver variação é preciso pelo menos duas semanas de coleta.
 
-**Tema em alta.** `GET /signals/trending?window_days=7` ranqueia **temas** (não linguagens) combinando as fontes sem somar métricas cruas (estrelas, votos, pontos e upvotes têm escalas diferentes). Um sinal conta uma vez em cada um dos seus temas, seja qual for a linguagem em que foi achado, e `languages` lista onde o tema aparece. `?language=python` mantém só os sinais achados nessa linguagem, então o ranking (e os percentis) são os da linguagem. Fontes cujos sinais não têm tema (Hacker News, Reddit) não participam. O cálculo é feito na leitura, a partir de `signals` e `signal_snapshots`:
+**Tema em alta.** `GET /signals/trending?window_days=7` ranqueia **temas** (não linguagens) combinando as fontes sem somar métricas cruas (estrelas, votos, pontos e upvotes têm escalas diferentes). Um sinal conta uma vez em cada um dos seus temas, seja qual for a linguagem em que foi achado, e `languages` lista onde o tema aparece. `?language=python` mantém só os sinais achados nessa linguagem, então o ranking (e os percentis) são os da linguagem. Fontes cujos sinais não têm tema (Hacker News, Reddit) não participam. Na resposta, o `theme` de cada item substitui o antigo `topic` (que era a linguagem), `languages` é novo, e o nível de cima tem `language` e `category` (os filtros aplicados) e `categories`.
+
+**Categorias.** Alguns temas são tão largos que dominariam qualquer ranking (`ai`, `devops`, `security`, `testing`...). Os listados em `SIGNALS_THEME_CATEGORIES` (separados por vírgula, escritos como temas: `k8s` funciona) não são ranqueados: voltam em `categories`, com a contagem de sinais, para servir de filtro. `?category=ai` ranqueia os temas dos sinais que têm `ai` (`llm`, `mcp`, `ai-agents`...) e combina com `language`. As contagens seguem o filtro `language`. Mudar a lista não pede migration: ela é aplicada na leitura. O cálculo é feito na leitura, a partir de `signals` e `signal_snapshots`:
 
 1. cada sinal vira um percentil dentro da própria fonte e janela (último snapshot da janela, todos os temas juntos, empates pela posição média). No GitHub o percentil ordena as **estrelas ganhas por dia**, não o total de estrelas (veja abaixo), e repositórios que ainda não têm dois snapshots aparecem em `awaiting_history`; uma fonte com menos de `SIGNALS_PERCENTILE_MIN_SAMPLE` sinais fica em `sources_skipped`;
 2. o percentil é multiplicado por um decaimento pela idade do sinal, `0,5^(idade / SIGNALS_DECAY_HALF_LIFE_DAYS)`;

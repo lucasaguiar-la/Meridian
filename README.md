@@ -123,12 +123,22 @@ pip install -r requirements.txt
 cp .env.example .env
 # Set DATABASE_URL and GITHUB_TOKEN
 
+# Back up the database first if it already holds data (see "Upgrading" below)
 # Run migrations
 alembic upgrade head
 
 # Start the API with auto-reload
 uvicorn api.main:app --reload --port 8000
 ```
+
+**Upgrading.** Back up the database before `alembic upgrade head` (the compose stack runs it every time the API starts). Migration **009 rewrites the `signals.themes` of every stored GitHub, dev.to and Stack Overflow signal** from its tags (synonyms merged, generic tags and extra languages dropped), and the old values are not kept: its downgrade does nothing. Take a dump first, and keep it until the new rankings look right:
+
+```bash
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > meridian-backup-$(date +%F).sql
+# restore: docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < meridian-backup-<date>.sql
+```
+
+The `tags` column is never touched, so themes can be recomputed from it after a change to the synonym map or to the generic list (`collector/signals/themes.py`).
 
 Run a single collection by hand:
 
@@ -195,7 +205,7 @@ npm run preview   # serve the build locally
 | GET | `/signals/sources` | Signal sources with their state (`enabled`, `configured`) |
 | GET | `/signals/growth` | Weekly growth of a topic (`topic`, `weeks`, `source`, `type`), one series per source |
 | GET | `/signals/rising` | Repositories ordered by growth speed, in stars per day, measured on our snapshots (`topic`, `window_days`, `limit`) |
-| GET | `/signals/trending` | Themes ranked across sources (`window_days`, `limit`, `trending_only`, `type`, `language`), with `trending` and per-source detail |
+| GET | `/signals/trending` | Themes ranked across sources (`window_days`, `limit`, `trending_only`, `type`, `language`, `category`), with `trending`, `languages` and per-source detail, plus the `categories` that can be used as filters |
 | GET | `/signals/free-space` | History of free-space checks (`keyword`, `limit`) |
 | POST | `/signals/free-space` | Check a keyword: count the repositories that already cover it and find the biggest competitor. Needs the `X-Admin-Token` header |
 | GET | `/signals/free-space` | History of free-space checks (`keyword`, `limit`) |
@@ -235,7 +245,9 @@ The GitHub source only looks at repositories created and pushed within the confi
 
 **History and growth.** The `signals` table keeps each item once; on every collection, `signal_snapshots` stores one row per (signal, topic, day) with that day's metric. `GET /signals/growth?topic=python&weeks=8` groups the snapshots by ISO week (Monday to Sunday) and returns, per source, the signal count, the metric total and the change against the previous week. It is computed per source because the metrics have different units, and the current week is flagged `partial`. Seeing a change takes at least two weeks of collection.
 
-**Trending themes.** `GET /signals/trending?window_days=7` ranks **themes** (not languages) across sources without adding raw metrics (stars, votes, points and upvotes are on different scales). A signal counts once under each of its themes, whatever the language it was found under, and `languages` lists where a theme shows up. `?language=python` keeps only the signals found under that language, so the ranking (and the percentiles) are those of the language. Sources whose signals have no themes (Hacker News, Reddit) do not take part. It is computed at read time from `signals` and `signal_snapshots`:
+**Trending themes.** `GET /signals/trending?window_days=7` ranks **themes** (not languages) across sources without adding raw metrics (stars, votes, points and upvotes are on different scales). A signal counts once under each of its themes, whatever the language it was found under, and `languages` lists where a theme shows up. `?language=python` keeps only the signals found under that language, so the ranking (and the percentiles) are those of the language. Sources whose signals have no themes (Hacker News, Reddit) do not take part. In the response, each item's `theme` replaces the old `topic` (which used to be the language), `languages` is new, and the top level has `language` and `category` (the filters applied) and `categories`.
+
+**Categories.** Some themes are so broad that they would dominate any ranking (`ai`, `devops`, `security`, `testing`...). The ones listed in `SIGNALS_THEME_CATEGORIES` (comma-separated, written like themes: `k8s` works) are not ranked: they come back in `categories`, with their signal count, as filters. `?category=ai` ranks the themes of the signals that carry `ai` (`llm`, `mcp`, `ai-agents`...), and it combines with `language`. The counts follow the `language` filter. Changing the list needs no migration: it is applied when reading. It is computed at read time from `signals` and `signal_snapshots`:
 
 1. each signal becomes a percentile inside its own source and window (latest snapshot of the window, all topics together, ties by mid-rank). For GitHub the percentile ranks **stars gained per day**, not total stars (see below), and repositories without two snapshots yet are listed in `awaiting_history`; a source with fewer than `SIGNALS_PERCENTILE_MIN_SAMPLE` signals goes to `sources_skipped`;
 2. the percentile is multiplied by an age decay, `0.5^(age / SIGNALS_DECAY_HALF_LIFE_DAYS)`;
